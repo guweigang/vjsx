@@ -92,8 +92,9 @@ pub fn (v Value) dup_value() Value {
 // Convert Value to `V` String
 @[manualfree]
 pub fn (v Value) to_string() string {
-	ptr := C.JS_ToCString(v.ctx.ref, v.ref)
-	ret := if isnil(ptr) {
+	mut length := uint(0)
+	ptr := C.JS_ToCStringLen(v.ctx.ref, &length, v.ref)
+	if isnil(ptr) {
 		if v.is_array() {
 			return '[]'
 		}
@@ -101,9 +102,8 @@ pub fn (v Value) to_string() string {
 			return '{}'
 		}
 		return v.ctx.js_undefined().str()
-	} else {
-		v_str(ptr)
 	}
+	ret := unsafe { tos(&u8(ptr), int(length)).clone() }
 	C.JS_FreeCString(v.ctx.ref, ptr)
 	return ret
 }
