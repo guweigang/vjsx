@@ -94,6 +94,39 @@ fn test_call_this_releases_temporary_arguments_on_success_and_exception() {
 	assert after.string_count <= baseline.string_count + 8
 }
 
+fn test_call_this_small_value_arguments_preserve_references() {
+	mut session := vjsx.new_runtime_session()
+	defer {
+		session.close()
+	}
+	ctx := session.context()
+	echo := ctx.eval('(function (...args) { return [this, ...args]; })') or { panic(err) }
+	thrower := ctx.eval('(...args) => { throw new Error(args.join(",")); }') or { panic(err) }
+	receiver := ctx.js_string('receiver')
+	first := ctx.js_string('first')
+	second := ctx.js_string('second')
+	defer {
+		echo.free()
+		thrower.free()
+		receiver.free()
+		first.free()
+		second.free()
+	}
+	for args in [([]vjsx.AnyValue{}), [vjsx.AnyValue(first)], [vjsx.AnyValue(first), second]] {
+		result := ctx.call_this(receiver, echo, ...args) or { panic(err) }
+		assert result.to_string() == ['receiver', 'receiver,first', 'receiver,first,second'][args.len]
+		result.free()
+	}
+	mut message := ''
+	ctx.call_this(receiver, thrower, first, second) or {
+		message = err.msg()
+		ctx.js_undefined()
+	}.free()
+	assert message.contains('first,second')
+	assert first.to_string() == 'first'
+	assert second.to_string() == 'second'
+}
+
 fn test_js_new_class_releases_temporary_arguments() {
 	mut session := vjsx.new_runtime_session()
 	defer {

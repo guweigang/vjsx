@@ -24,6 +24,12 @@ fn test_fs_descriptors_are_durable_context_scoped_and_policy_checked() {
  fs.fsyncSync(fd);fs.closeSync(fd);fs.renameSync(pending,target);
  if(process.platform !== "win32") { const dir=fs.openSync(testRoot,"r");fs.fsyncSync(dir);fs.closeSync(dir); }
  if(fs.readFileSync(target,"utf8") !== "员工反馈")throw Error("durable write mismatch");
+ const invalidPath = target + String.fromCharCode(0) + ".txt";
+ if(fs.existsSync(invalidPath)) throw Error("existsSync accepted a NUL path");
+ for(const fn of [()=>fs.readFileSync(invalidPath),()=>fs.writeFileSync(invalidPath,"bad")]) {
+  let rejected=false;try{fn();}catch{rejected=true;}if(!rejected)throw Error("expected NUL path rejection");
+ }
+ if(fs.readFileSync(target,"utf8") !== "员工反馈")throw Error("invalid path changed the file");
  for(const fn of [()=>fs.writeSync(1,"no"),()=>fs.fsyncSync(fd),()=>fs.closeSync(fd),()=>fs.openSync("/outside-policy","w"),()=>fs.renameSync(target,"/outside-policy")]) {
   let denied=false;try{fn();}catch{denied=true;}if(!denied)throw Error("descriptor or policy bypass");
  }
