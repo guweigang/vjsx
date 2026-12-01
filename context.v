@@ -128,6 +128,10 @@ fn C.JS_GetContextOpaque(&C.JSContext) voidptr
 
 fn C.vjsx_js_eval_function_out(&C.JSContext, C.JSValue, &C.JSValue)
 
+fn C.vjsx_js_call_one(&C.JSContext, JSValueConst, JSValueConst, JSValueConst) C.JSValue
+
+fn C.vjsx_js_call_two(&C.JSContext, JSValueConst, JSValueConst, JSValueConst, JSValueConst) C.JSValue
+
 fn C.vjsx_js_resolve_module(&C.JSContext, JSValueConst) int
 
 fn C.vjsx_js_std_await_out(&C.JSContext, C.JSValue, &C.JSValue)
@@ -395,6 +399,30 @@ pub fn (ctx &Context) eval_function(val Value) Value {
 // Callback this from Context
 pub fn (ctx &Context) call_this(this Value, val Value, args ...AnyValue) !Value {
 	ctx.ensure_executable()!
+	if args.len == 0 {
+		ret := ctx.c_val(C.JS_Call(ctx.ref, val.ref, this.ref, 0, &JSValueConst(unsafe { nil })))
+		if ret.is_exception() {
+			return ctx.execution_error()
+		}
+		return ret
+	}
+	if args.len == 1 && args[0] is Value {
+		arg0 := (args[0] as Value).ref
+		ret := ctx.c_val(C.vjsx_js_call_one(ctx.ref, val.ref, this.ref, arg0))
+		if ret.is_exception() {
+			return ctx.execution_error()
+		}
+		return ret
+	}
+	if args.len == 2 && args[0] is Value && args[1] is Value {
+		arg0 := (args[0] as Value).ref
+		arg1 := (args[1] as Value).ref
+		ret := ctx.c_val(C.vjsx_js_call_two(ctx.ref, val.ref, this.ref, arg0, arg1))
+		if ret.is_exception() {
+			return ctx.execution_error()
+		}
+		return ret
+	}
 	arg_values := args.map(ctx.owned_any_to_val(it))
 	defer {
 		for arg in arg_values {
@@ -402,8 +430,7 @@ pub fn (ctx &Context) call_this(this Value, val Value, args ...AnyValue) !Value 
 		}
 	}
 	c_args := arg_values.map(it.ref)
-	c_args_ptr := if c_args.len == 0 { &JSValueConst(unsafe { nil }) } else { &c_args[0] }
-	ret := ctx.c_val(C.JS_Call(ctx.ref, val.ref, this.ref, c_args.len, c_args_ptr))
+	ret := ctx.c_val(C.JS_Call(ctx.ref, val.ref, this.ref, c_args.len, &c_args[0]))
 	if ret.is_exception() {
 		return ctx.execution_error()
 	}

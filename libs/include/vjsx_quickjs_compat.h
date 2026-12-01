@@ -275,6 +275,25 @@ static inline void vjsx_js_eval_function_out(JSContext *ctx, JSValue func_obj, J
 	*out = JS_EvalFunction(ctx, func_obj);
 }
 
+// Keep the argument vector on the C stack and own its values across callbacks.
+static inline JSValue vjsx_js_call_one(JSContext *ctx, JSValueConst func,
+                                       JSValueConst receiver, JSValueConst arg0) {
+    JSValue arg = JS_DupValue(ctx, arg0);
+    JSValue result = JS_Call(ctx, func, receiver, 1, &arg);
+    JS_FreeValue(ctx, arg);
+    return result;
+}
+
+static inline JSValue vjsx_js_call_two(JSContext *ctx, JSValueConst func,
+                                       JSValueConst receiver, JSValueConst arg0,
+                                       JSValueConst arg1) {
+    JSValue args[2] = { JS_DupValue(ctx, arg0), JS_DupValue(ctx, arg1) };
+    JSValue result = JS_Call(ctx, func, receiver, 2, args);
+    JS_FreeValue(ctx, args[0]);
+    JS_FreeValue(ctx, args[1]);
+    return result;
+}
+
 static inline JSValue vjsx_js_promise_then(JSContext *ctx, JSValueConst promise,
                                            JSValueConst on_fulfilled,
                                            JSValueConst on_rejected) {

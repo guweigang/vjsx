@@ -29,6 +29,9 @@ fn candidate_paths(path string, roots []string) []string {
 }
 
 fn fs_path_within_roots(path string, roots []string) bool {
+	if path.contains('\x00') {
+		return false
+	}
 	if roots.len == 0 {
 		return true
 	}
@@ -63,7 +66,7 @@ fn fs_canonical_policy_path(path string) string {
 }
 
 fn readable_candidate_paths(path string, roots []string, policy HostPolicy) []string {
-	if !policy.allow_fs_read {
+	if !policy.allow_fs_read || path.contains('\x00') {
 		return []string{}
 	}
 	return candidate_paths(path, roots).filter(fs_path_within_roots(it, policy.fs_read_roots))
@@ -80,6 +83,9 @@ fn write_target_path(path string, roots []string) string {
 }
 
 fn writable_target_path(path string, roots []string, policy HostPolicy) !string {
+	if path.contains('\x00') {
+		return error('path must not contain null bytes')
+	}
 	if !policy.allow_fs_write {
 		return error('filesystem write access is disabled')
 	}
@@ -205,6 +211,9 @@ fn fs_write_options(value Value) !(string, int) {
 }
 
 fn temp_prefix_target(prefix string, roots []string, policy HostPolicy) !string {
+	if prefix.contains('\x00') {
+		return error('path must not contain null bytes')
+	}
 	if os.is_abs_path(prefix) {
 		return prefix
 	}

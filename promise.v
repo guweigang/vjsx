@@ -127,3 +127,8 @@ pub fn (ctx &Context) promise_result(val Value) Value {
 	res := ctx.c_val(C.JS_PromiseResult(ctx.ref, val.ref))
 	return res
 }
+
+// Report whether a JS value is a Promise in O(1) without global lookup.
+pub fn (v Value) is_promise() bool {
+	return int(C.JS_PromiseState(v.ctx.ref, v.ref)) >= 0
+}
