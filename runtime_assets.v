@@ -276,6 +276,7 @@ fn runtime_asset_module_name_to_rel_path(module_name string) string {
 	return ''
 }
 
+@[unsafe]
 fn context_from_c_ctx(c_ctx &C.JSContext) &Context {
 	opaque := C.JS_GetContextOpaque(c_ctx)
 	if isnil(opaque) {
@@ -288,8 +289,27 @@ fn vjsx_runtime_module_normalize(ctx &C.JSContext, module_base_name &char, modul
 	_ := opaque
 	base_name := if isnil(module_base_name) { '' } else { v_str(module_base_name) }
 	name := if isnil(module_name) { '' } else { v_str(module_name) }
-	normalized := normalize_runtime_module_specifier(base_name, name) or { return C.NULL }
+	normalized, normalized_ok := vjsx_normalize_try(base_name, name)
+	if !normalized_ok {
+		return unsafe { vjsx_null_char() }
+	}
 	return C.vjsx_js_strdup(ctx, normalized.str)
+}
+
+// vjsx_null_char is the null &char the module loader/normalizer return on
+// failure. It must sit behind @[unsafe]: current V rejects returning a
+// null &T from ordinary functions, and `C.NULL` outside an unsafe block.
+@[unsafe]
+fn vjsx_null_char() &char {
+	return unsafe { nil }
+}
+
+// vjsx_normalize_try wraps the Result-returning normalizer for callers that
+// need an early return: an unsafe block nested in an or-block does not
+// parse reliably, so the failure path goes through vjsx_null_char instead.
+fn vjsx_normalize_try(base_name string, module_name string) (string, bool) {
+	v := normalize_runtime_module_specifier(base_name, module_name) or { return '', false }
+	return v, true
 }
 
 struct RuntimeModuleSource {
@@ -319,6 +339,7 @@ fn (ctx &Context) runtime_module_source(rel_path string) !RuntimeModuleSource {
 	}
 }
 
+@[unsafe]
 fn vjsx_runtime_module_loader(ctx &C.JSContext, module_name &char, opaque voidptr) &C.JSModuleDef {
 	name := v_str(module_name)
 	owner_ctx := context_from_c_ctx(ctx)
