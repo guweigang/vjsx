@@ -20,7 +20,7 @@ runs:
         fi
 
         git init -q "$v_root"
-        git -C "$v_root" remote add origin https://github.com/vlang/v.git
+        git -C "$v_root" remote add origin https://github.com/guweigang/vlang.git
         git -C "$v_root" fetch --depth 1 origin "$v_ref"
         git -C "$v_root" checkout -q --detach FETCH_HEAD
 
@@ -54,7 +54,7 @@ runs:
         $tccRef = $tccLine.Substring($tccKey.Length + 1).Trim()
 
         git init -q $vRoot
-        git -C $vRoot remote add origin https://github.com/vlang/v.git
+        git -C $vRoot remote add origin https://github.com/guweigang/vlang.git
         git -C $vRoot fetch --depth 1 origin $vRef
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         git -C $vRoot checkout -q --detach FETCH_HEAD
