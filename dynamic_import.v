@@ -107,7 +107,7 @@ fn C.vjsx_js_finish_dynamic_import(&C.JSContext, C.JSValue, C.JSValue) int
 fn C.vjsx_js_reject_dynamic_import(&C.JSContext, C.JSValue, &char) int
 
 fn vjsx_dynamic_import_callback(c_ctx &C.JSContext, basename &char, filename &char, token C.JSValue, attributes JSValueConst, _opaque voidptr) {
-	ctx := context_from_c_ctx(c_ctx)
+	ctx := unsafe { context_from_c_ctx(c_ctx) }
 	if isnil(ctx) {
 		C.vjsx_js_reject_dynamic_import(c_ctx, token, c'vjsx context is unavailable')
 		return
