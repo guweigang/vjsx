@@ -16,6 +16,8 @@ pub:
 	// Explicit transport config; environment lookup additionally needs allow_env_read.
 	proxy_url      string
 	proxy_from_env bool
+	// An empty selection uses the configured fallback. A selector disables automatic redirects.
+	proxy_selector fn (string) !string = unsafe { nil }
 	// Bounds outstanding native workers, including cancelled requests still
 	// finishing in the underlying blocking V transport. Zero disables admission.
 	max_concurrent_requests int = 16
@@ -35,6 +37,7 @@ struct FetchCoreRequest {
 	curl_proxy_fallback bool
 	allow_redirect      bool
 	proxy_url           string
+	override_curl_proxy bool
 }
 
 struct FetchCoreResult {
@@ -258,6 +261,9 @@ fn fetch_curl_args(request FetchCoreRequest, headers_path string, body_path stri
 		args << '-L'
 		args << '--max-redirs'
 		args << '16'
+	}
+	if request.override_curl_proxy {
+		args << ['--proxy', request.proxy_url, '--noproxy', '']
 	}
 	if os.getenv('NODE_TLS_REJECT_UNAUTHORIZED') == '0' || os.getenv('VJS_FETCH_INSECURE') == '1' {
 		args << '-k'
@@ -709,6 +715,7 @@ fn fetch_core_with_config(state &FetchCoreConfigState, this Value, args []Value)
 		js_error.free()
 		return noop_cancel
 	}
+	has_proxy_selector := !isnil(fetch_config.proxy_selector)
 	request := FetchCoreRequest{
 		url:                 url
 		method:              request_method
@@ -720,8 +727,9 @@ fn fetch_core_with_config(state &FetchCoreConfigState, this Value, args []Value)
 		write_timeout:       fetch_config.write_timeout
 		max_retries:         fetch_config.max_retries
 		curl_proxy_fallback: fetch_config.curl_proxy_fallback
-		allow_redirect:      policy.network_hosts.len == 0
+		allow_redirect:      policy.network_hosts.len == 0 && !has_proxy_selector
 		proxy_url:           proxy_url
+		override_curl_proxy: has_proxy_selector
 	}
 	if (request.curl_proxy_fallback || fetch_config.curl_path != '') && request.boundary == '' {
 		curl_path := if fetch_config.curl_path != '' {
