@@ -724,14 +724,14 @@ fn child_process_poll_live(ctx &Context, mut child Value, mut proc os.Process, r
 				break
 			}
 			child_process_emit_stream_data(ctx, stdout_stream, chunk)
-			}
+		}
 		for proc.is_pending(.stderr) {
 			chunk := proc.stderr_read()
 			if chunk == '' {
 				break
 			}
 			child_process_emit_stream_data(ctx, stderr_stream, chunk)
-			}
+		}
 		stdout_stream.free()
 		stderr_stream.free()
 	}
