@@ -44,7 +44,8 @@ fn test_cli_help_and_version_commands() {
 	help_output := os.execute('${cli_test_support.command(false)} --help')
 	assert help_output.exit_code == 0
 	assert help_output.output.contains('vjsx capabilities [--runtime|-r <node|script|browser>]')
-	assert help_output.output.contains('vjsx repair [--registry <url>] [package...]')
+	assert help_output.output.contains('vjsx install [--registry <url>] [--download-helper <path>] [--dev] [package[@version]...]')
+	assert help_output.output.contains('vjsx repair [--registry <url>] [--download-helper <path>] [package...]')
 	assert help_output.output.contains('Compile command:')
 	assert help_output.output.contains('--entry-only          Compile one self-contained file;')
 	assert help_output.output.contains('--bundle              Compile the statically reachable JS/TS/CommonJS/JSON graph')
