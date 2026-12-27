@@ -35,6 +35,10 @@ fn fetch_no_proxy_matches(raw string, target string) bool {
 
 fn fetch_proxy_for(config FetchGlobalsConfig, policy HostPolicy, target string) !string {
 	mut proxy := config.proxy_url
+	if !isnil(config.proxy_selector) {
+		selected := config.proxy_selector(target)!
+		if selected != '' { proxy = selected }
+	}
 	if proxy == '' && config.proxy_from_env && policy.allow_env_read {
 		bypass := os.getenv_opt('no_proxy') or { os.getenv('NO_PROXY') }
 		if fetch_no_proxy_matches(bypass, target) { return '' }
