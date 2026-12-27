@@ -1,0 +1,1367 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="dark scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vjsx — 在 V 中原生运行 JS/TS</title>
+  <meta name="description" content="面向 V 语言的 quickjs-ng 0.18 运行时绑定。内置 TS/ESM/CJS 模块图、三层 Runtime Profiles、HostPolicy 安全边界、零 Node 依赖包管理、单文件原生打包，并已跑通 OpenAI SDK、Vercel AI SDK、Pi Durable、Satori 飞书与 Stock SDK 等真实生态库。" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'PingFang SC', 'Microsoft YaHei', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          colors: {
+            navy: {
+              950: '#0F172A',
+              900: '#131D33',
+              800: '#1E293B',
+              700: '#334155',
+              600: '#475569',
+            },
+            techBlue: '#0099FF',
+            techCyan: '#00C8FF',
+            techOrange: '#FF8C00',
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    /* Subtle geometric grid overlay matching @vjsx_tech_minimal */
+    .bg-grid-dark {
+      background-image:
+        linear-gradient(to right, rgba(51, 65, 85, 0.25) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(51, 65, 85, 0.25) 1px, transparent 1px);
+      background-size: 40px 40px;
+    }
+    .bg-grid-light {
+      background-image:
+        linear-gradient(to right, rgba(15, 23, 42, 0.05) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(15, 23, 42, 0.05) 1px, transparent 1px);
+      background-size: 40px 40px;
+    }
+    .hero-glow {
+      background:
+        radial-gradient(640px circle at 15% 18%, rgba(0, 153, 255, 0.14), transparent 60%),
+        radial-gradient(540px circle at 85% 22%, rgba(255, 140, 0, 0.11), transparent 60%);
+    }
+
+    html {
+      scrollbar-gutter: stable;
+    }
+
+    /* Fixed-height absolute-layered panels guarantee 0px layout shift across all viewports & scrollbars */
+    .code-panels-stack {
+      position: relative;
+      width: 100%;
+    }
+    .hero-code-panel,
+    .qs-code-panel {
+      position: absolute;
+      inset: 0;
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: auto;
+      visibility: hidden;
+      opacity: 0;
+      pointer-events: none;
+      user-select: none;
+    }
+    .hero-code-panel.active,
+    .qs-code-panel.active {
+      visibility: visible;
+      opacity: 1;
+      pointer-events: auto;
+      user-select: text;
+    }
+
+    /* Custom subtle scrollbar for code blocks */
+    .code-scroll::-webkit-scrollbar {
+      height: 6px;
+      width: 6px;
+    }
+    .code-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .code-scroll::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.35);
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="font-sans antialiased bg-white text-slate-900 dark:bg-navy-950 dark:text-[#F8FAFC] transition-colors duration-200 selection:bg-techBlue/30 selection:text-white overflow-x-hidden">
+
+  <!-- Background Decorations -->
+  <div class="fixed inset-0 pointer-events-none bg-grid-light dark:bg-grid-dark -z-10"></div>
+  <div class="fixed inset-0 pointer-events-none hero-glow -z-10"></div>
+
+  <!-- 1. Navbar -->
+  <header class="sticky top-0 z-50 border-b border-slate-200/80 dark:border-navy-700/80 bg-white/85 dark:bg-navy-950/85 backdrop-blur-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <!-- Brand Logo (Inline Geometric SVG: Blue V + Orange Curly Brace) -->
+      <a href="#" class="flex items-center gap-2.5 group focus:outline-none shrink-0">
+        <svg width="34" height="30" viewBox="0 0 120 105" fill="none" xmlns="http://www.w3.org/2000/svg" class="shrink-0 transition-transform duration-200 group-hover:scale-105" aria-hidden="true">
+          <defs>
+            <linearGradient id="vjsxBlueNav" x1="0" y1="0" x2="55" y2="95" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#00C8FF" />
+              <stop offset="100%" stop-color="#0077FF" />
+            </linearGradient>
+            <linearGradient id="vjsxOrangeNav" x1="115" y1="0" x2="45" y2="100" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#FFB000" />
+              <stop offset="100%" stop-color="#FF8C00" />
+            </linearGradient>
+          </defs>
+          <path d="M4 10H38L52 36L40 48L28 24H20L48 76L62 50L70 62L48 100L4 10Z" fill="url(#vjsxBlueNav)" />
+          <path d="M58 55L82 10H116L98 43C95 49 97 53 103 55C96 58 91 63 87 71L74 96C70 102 64 104 56 104H46L54 89H59C62 89 65 87 67 83L78 63C80 59 83 56 87 54C83 52 82 48 84 43L94 24H86L68 57L58 55Z" fill="url(#vjsxOrangeNav)" />
+        </svg>
+        <span class="text-xl font-extrabold tracking-tight leading-none">
+          <span class="text-navy-950 dark:text-techBlue">V</span><span class="text-techOrange">jsx</span>
+        </span>
+        <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded text-[11px] font-mono font-semibold bg-techBlue/10 text-techBlue border border-techBlue/25">
+          v1.0.0
+        </span>
+      </a>
+
+      <!-- Anchor Links -->
+      <nav class="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600 dark:text-slate-300">
+        <a href="#features" class="hover:text-techBlue dark:hover:text-white transition-colors" data-i18n="nav.features">核心能力</a>
+        <a href="#ecosystem" class="hover:text-techBlue dark:hover:text-white transition-colors" data-i18n="nav.ecosystem">已跑通生态</a>
+        <a href="#architecture" class="hover:text-techBlue dark:hover:text-white transition-colors" data-i18n="nav.architecture">架构与兼容矩阵</a>
+        <a href="#quickstart" class="hover:text-techBlue dark:hover:text-white transition-colors" data-i18n="nav.quickstart">快速开始</a>
+      </nav>
+
+      <!-- Actions -->
+      <div class="flex items-center gap-2">
+        <!-- Language Switcher -->
+        <button id="langToggle" type="button" aria-label="Switch language"
+          class="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-800 text-xs font-mono font-semibold text-slate-700 dark:text-slate-200 hover:border-techBlue dark:hover:border-techBlue hover:text-techBlue transition-colors">
+          EN
+        </button>
+
+        <!-- Theme Switcher -->
+        <button id="themeToggle" type="button" aria-label="切换明暗主题"
+          class="p-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-800 text-slate-600 dark:text-slate-300 hover:border-techBlue dark:hover:border-techBlue hover:text-techBlue transition-colors">
+          <svg class="w-4 h-4 hidden dark:block" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"></path>
+          </svg>
+          <svg class="w-4 h-4 block dark:hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+
+        <!-- GitHub CTA -->
+        <a href="https://github.com/guweigang/vjsx" target="_blank" rel="noopener noreferrer"
+          class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-semibold border border-slate-300 dark:border-navy-700 bg-slate-900 text-white dark:bg-navy-800 dark:text-white hover:bg-techBlue dark:hover:bg-techBlue hover:border-techBlue transition-colors">
+          <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2z" />
+          </svg>
+          <span class="hidden sm:inline">GitHub</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- 2. Hero Section -->
+    <section class="pt-14 pb-20 lg:pt-20 lg:pb-24">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
+          <!-- Left Copy -->
+          <div class="lg:col-span-6 lg:pt-4 space-y-6">
+            <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold tracking-wide border border-techBlue/30 bg-techBlue/10 text-techBlue">
+              <span class="w-2 h-2 rounded-full bg-techOrange"></span>
+              <span data-i18n="hero.badge">v1.0.0 &bull; quickjs-ng 0.18 &bull; V 语言 JS/TS 运行时</span>
+            </div>
+
+            <h1 class="text-4xl sm:text-5xl lg:text-[3.3rem] font-extrabold tracking-tight leading-[1.12] text-slate-900 dark:text-white">
+              <span data-i18n="hero.titleLine1">在 V 中原生运行</span>
+              <span class="block text-transparent bg-clip-text bg-gradient-to-r from-techBlue to-techCyan mt-1" data-i18n="hero.titleLine2">JavaScript &amp; TypeScript</span>
+            </h1>
+
+            <p class="text-base sm:text-lg text-slate-600 dark:text-slate-400 leading-relaxed max-w-xl" data-i18n="hero.subtitle">
+              基于 quickjs-ng 0.18 的可嵌入运行时与独立工具链。内置 TS/ESM/CJS 模块图、三层安全隔离 Profile、零 Node 依赖包管理与单文件原生打包，已实战跑通 OpenAI SDK、Vercel AI SDK、Pi Durable、Satori 飞书与 Stock SDK。
+            </p>
+
+            <div class="flex flex-wrap items-center gap-3.5 pt-1">
+              <a href="#quickstart"
+                class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-techBlue text-white font-semibold text-sm shadow-lg shadow-techBlue/25 hover:bg-[#0088e6] transition-all">
+                <span data-i18n="hero.ctaStart">快速开始</span>
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6"></path>
+                </svg>
+              </a>
+              <a href="#ecosystem"
+                class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg border border-slate-300 dark:border-navy-700 bg-white dark:bg-navy-800 text-slate-800 dark:text-white font-semibold text-sm hover:border-techOrange hover:text-techOrange transition-colors"
+                data-i18n="hero.ctaEcosystem">
+                查看已跑通生态库
+              </a>
+            </div>
+
+            <!-- Factual Highlights Strip -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-slate-200/80 dark:border-navy-700/70">
+              <div>
+                <div class="text-lg font-extrabold font-mono text-slate-900 dark:text-white">quickjs-ng</div>
+                <div class="text-xs text-slate-500 dark:text-slate-400" data-i18n="hero.stat1">0.18 引擎内核</div>
+              </div>
+              <div>
+                <div class="text-lg font-extrabold font-mono text-techBlue">3 Profiles</div>
+                <div class="text-xs text-slate-500 dark:text-slate-400">node / script / browser</div>
+              </div>
+              <div>
+                <div class="text-lg font-extrabold font-mono text-techOrange">5 Targets</div>
+                <div class="text-xs text-slate-500 dark:text-slate-400" data-i18n="hero.stat3">全平台预编译发布</div>
+              </div>
+              <div>
+                <div class="text-lg font-extrabold font-mono text-slate-900 dark:text-white">0 Node</div>
+                <div class="text-xs text-slate-500 dark:text-slate-400" data-i18n="hero.stat4">内置包管理与打包</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Interactive Code Showcase Card -->
+          <div class="lg:col-span-6 w-full min-w-0">
+            <div class="rounded-xl border border-slate-200 dark:border-navy-700 bg-navy-950 shadow-2xl overflow-hidden w-full">
+              <!-- Card Header -->
+              <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-navy-900 border-b border-navy-700">
+                <div class="flex items-center gap-1.5">
+                  <span class="w-2.5 h-2.5 rounded-full bg-red-500/80"></span>
+                  <span class="w-2.5 h-2.5 rounded-full bg-amber-400/80"></span>
+                  <span class="w-2.5 h-2.5 rounded-full bg-emerald-400/80"></span>
+                </div>
+
+                <!-- Hero Tabs -->
+                <div class="flex flex-wrap items-center gap-1 text-xs font-mono" role="tablist">
+                  <button type="button" data-hero-tab="v-embed"
+                    class="hero-tab px-2.5 py-1 rounded-md bg-navy-800 text-techBlue border border-techBlue/40 font-medium transition-colors"
+                    role="tab" aria-selected="true" data-i18n="hero.tabEmbed">
+                    V 宿主嵌入
+                  </button>
+                  <button type="button" data-hero-tab="ai-sdk"
+                    class="hero-tab px-2.5 py-1 rounded-md text-slate-400 hover:text-white border border-transparent font-medium transition-colors"
+                    role="tab" aria-selected="false" data-i18n="hero.tabAi">
+                    AI SDK 流式
+                  </button>
+                  <button type="button" data-hero-tab="sqlite-crypto"
+                    class="hero-tab px-2.5 py-1 rounded-md text-slate-400 hover:text-white border border-transparent font-medium transition-colors"
+                    role="tab" aria-selected="false" data-i18n="hero.tabNative">
+                    SQLite + Crypto
+                  </button>
+                </div>
+
+                <!-- Copy Button -->
+                <button id="copyHeroBtn" type="button"
+                  class="px-2.5 py-1 rounded text-[11px] font-mono text-slate-300 hover:text-white hover:bg-navy-800 transition-colors flex items-center gap-1">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                  </svg>
+                  <span class="copy-label" data-i18n="common.copy">复制</span>
+                </button>
+              </div>
+
+              <!-- Fixed-height container prevents any vertical/horizontal shift across tabs -->
+              <div class="w-full h-[540px] font-mono text-[12.5px] leading-relaxed text-slate-200 code-panels-stack">
+                <pre data-hero-panel="v-embed" class="hero-code-panel p-5 code-scroll active"><code><span class="text-techBlue">import</span> runtimejs
+<span class="text-techBlue">import</span> vjsx
+
+<span class="text-techBlue">fn</span> <span class="text-techOrange">main</span>() {
+    host := vjsx.<span class="text-techOrange">host_object</span>(vjsx.HostObjectField{
+        name:  <span class="text-emerald-400">'app'</span>
+        value: vjsx.<span class="text-techOrange">host_value</span>(<span class="text-emerald-400">'demo-host'</span>)
+    })
+
+    <span class="text-slate-500">// Deny-by-default HostPolicy + Managed ExtensionSession</span>
+    <span class="text-techBlue">mut</span> session := runtimejs.<span class="text-techOrange">try_new_node_extension_session</span>(
+        vjsx.ContextConfig{},
+        vjsx.NodeRuntimeConfig{ policy: vjsx.<span class="text-techOrange">host_policy_safe</span>() },
+        vjsx.HostApiConfig{},
+        host,
+    ) <span class="text-techBlue">or</span> { <span class="text-techBlue">panic</span>(err) }
+    <span class="text-techBlue">defer</span> { session.<span class="text-techOrange">close</span>() }
+
+    <span class="text-techBlue">mut</span> ext := session.<span class="text-techOrange">load_extension</span>(<span class="text-emerald-400">'./ext.mjs'</span>, vjsx.ScriptPluginHooks{})!
+    <span class="text-techBlue">defer</span> { ext.<span class="text-techOrange">close</span>() }
+
+    res := ext.<span class="text-techOrange">call_export</span>(<span class="text-emerald-400">'greet'</span>, <span class="text-emerald-400">'world'</span>)!
+    <span class="text-techOrange">println</span>(res.<span class="text-techOrange">to_string</span>())
+}</code></pre>
+
+                <pre data-hero-panel="ai-sdk" class="hero-code-panel p-5 code-scroll"><code><span class="text-slate-500">// Verified in CI: tests/integration/openai_sdk/smoke.mts</span>
+<span class="text-techBlue">import</span> OpenAI <span class="text-techBlue">from</span> <span class="text-emerald-400">"openai"</span>
+<span class="text-techBlue">import</span> { createOpenAICompatible } <span class="text-techBlue">from</span> <span class="text-emerald-400">"@ai-sdk/openai-compatible"</span>
+<span class="text-techBlue">import</span> { streamText } <span class="text-techBlue">from</span> <span class="text-emerald-400">"ai"</span>
+
+<span class="text-techBlue">const</span> client = <span class="text-techBlue">new</span> <span class="text-techOrange">OpenAI</span>({ apiKey: process.env.OPENAI_API_KEY })
+<span class="text-techBlue">const</span> stream = <span class="text-techBlue">await</span> client.chat.completions.<span class="text-techOrange">create</span>({
+  model: <span class="text-emerald-400">"gpt-4o-mini"</span>,
+  messages: [{ role: <span class="text-emerald-400">"user"</span>, content: <span class="text-emerald-400">"Hello vjsx!"</span> }],
+  stream: <span class="text-techOrange">true</span>,
+})
+<span class="text-techBlue">for await</span> (<span class="text-techBlue">const</span> chunk <span class="text-techBlue">of</span> stream) {
+  process.stdout.<span class="text-techOrange">write</span>(chunk.choices[0]?.delta?.content ?? <span class="text-emerald-400">""</span>)
+}
+
+<span class="text-slate-500">// Or stream via Vercel AI SDK</span>
+<span class="text-techBlue">const</span> provider = <span class="text-techOrange">createOpenAICompatible</span>({ name: <span class="text-emerald-400">"api"</span>, baseURL })
+<span class="text-techBlue">const</span> res = <span class="text-techOrange">streamText</span>({ model: <span class="text-techOrange">provider</span>(<span class="text-emerald-400">"chat"</span>), prompt: <span class="text-emerald-400">"Hi"</span> })</code></pre>
+
+                <pre data-hero-panel="sqlite-crypto" class="hero-code-panel p-5 code-scroll"><code><span class="text-techBlue">import</span> { DatabaseSync } <span class="text-techBlue">from</span> <span class="text-emerald-400">"node:sqlite"</span>
+<span class="text-techBlue">import</span> { randomUUID } <span class="text-techBlue">from</span> <span class="text-emerald-400">"node:crypto"</span>
+
+<span class="text-slate-500">// Typed node:sqlite + IEEE P1363 ECDSA via Web Crypto</span>
+<span class="text-techBlue">const</span> db = <span class="text-techBlue">new</span> <span class="text-techOrange">DatabaseSync</span>(<span class="text-emerald-400">":memory:"</span>)
+db.<span class="text-techOrange">exec</span>(<span class="text-emerald-400">"CREATE TABLE jobs (id TEXT, payload BLOB)"</span>)
+
+<span class="text-techBlue">const</span> ec = <span class="text-techBlue">await</span> crypto.subtle.<span class="text-techOrange">generateKey</span>(
+  { name: <span class="text-emerald-400">"ECDSA"</span>, namedCurve: <span class="text-emerald-400">"P-256"</span> }, <span class="text-techOrange">true</span>, [<span class="text-emerald-400">"sign"</span>, <span class="text-emerald-400">"verify"</span>]
+)
+<span class="text-techBlue">const</span> data = <span class="text-techBlue">new</span> <span class="text-techOrange">TextEncoder</span>().<span class="text-techOrange">encode</span>(<span class="text-emerald-400">"checkpoint-v1"</span>)
+<span class="text-techBlue">const</span> sig = <span class="text-techBlue">await</span> crypto.subtle.<span class="text-techOrange">sign</span>({ name: <span class="text-emerald-400">"ECDSA"</span>, hash: <span class="text-emerald-400">"SHA-256"</span> }, ec.privateKey, data)
+
+db.<span class="text-techOrange">prepare</span>(<span class="text-emerald-400">"INSERT INTO jobs VALUES (?, ?)"</span>).<span class="text-techOrange">run</span>(<span class="text-techOrange">randomUUID</span>(), <span class="text-techBlue">new</span> <span class="text-techOrange">Uint8Array</span>(sig))
+console.<span class="text-techOrange">log</span>(<span class="text-emerald-400">"verified:"</span>, <span class="text-techBlue">await</span> crypto.subtle.<span class="text-techOrange">verify</span>(
+  { name: <span class="text-emerald-400">"ECDSA"</span>, hash: <span class="text-emerald-400">"SHA-256"</span> }, ec.publicKey, sig, data
+))</code></pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Core Features Grid (6 Cards) -->
+    <section id="features" class="py-20 border-t border-slate-200 dark:border-navy-700/70">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="max-w-2xl mb-14">
+          <p class="text-xs font-bold uppercase tracking-widest text-techBlue mb-2" data-i18n="features.eyebrow">核心能力</p>
+          <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white" data-i18n="features.title">
+            为生产级嵌入与轻量分发而生
+          </h2>
+          <p class="mt-3 text-slate-600 dark:text-slate-400" data-i18n="features.desc">
+            从底层安全沙箱、TypeScript 模块图到零 Node 依赖包管理与单文件原生打包，vjsx 提供完整且边界清晰的运行时工程能力。
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <!-- Card 1 -->
+          <div class="p-6 rounded-xl border border-slate-200 dark:border-navy-700 bg-slate-50/70 dark:bg-navy-800/80 hover:border-techBlue dark:hover:border-techBlue transition-colors">
+            <div class="w-10 h-10 rounded-lg bg-techBlue/10 text-techBlue flex items-center justify-center mb-4">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+            </div>
+            <h3 class="text-lg font-bold text-slate-900 dark:text-white mb-2" data-i18n="features.c1.title">托管运行时与显式安全边界</h3>
+            <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed" data-i18n-html="features.c1.desc">
+              提供 <code class="font-mono text-xs text-techBlue">RuntimeSession</code> 与线程安全 <code class="font-mono text-xs text-techBlue">SessionLane</code>，支持内存/栈/GC 上限、CPU Deadline、跨线程 <code class="font-mono text-xs text-techBlue">cancel()</code>，以及默认拒绝的 <code class="font-mono text-xs text-techBlue">HostPolicy</code> 权限边界。
+            </p>
+          </div>
+
+          <!-- Card 2 -->
+          <div class="p-6 rounded-xl border border-slate-200 dark:border-navy-700 bg-slate-50/70 dark:bg-navy-800/80 hover:border-techOrange dark:hover:border-techOrange transition-colors">
+            <div class="w-10 h-10 rounded-lg bg-techOrange/10 text-techOrange flex items-center justify-center mb-4">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>
+            </div>
+            <h3 class="text-lg font-bold text-slate-900 dark:text-white mb-2" data-i18n="features.c2.title">三层 Runtime Profiles</h3>
+            <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed" data-i18n-html="features.c2.desc">
+              按需选择 <code class="font-mono text-xs text-techOrange">node</code>、<code class="font-mono text-xs text-techOrange">script</code> 或 <code class="font-mono text-xs text-techOrange">browser</code> 三套宿主配置，配合 <code class="font-mono text-xs text-techOrange">ExtensionSession</code> 与 <code class="font-mono text-xs text-techOrange">install_host_api</code> 精准暴露 V 宿主能力。
+            </p>
+          </div>
+
+          <!-- Card 3 -->
+          <div class="p-6 rounded-xl border border-slate-200 dark:border-navy-700 bg-slate-50/70 dark:bg-navy-800/80 hover:border-techBlue dark:hover:border-techBlue transition-colors">
+            <div class="w-10 h-10 rounded-lg bg-techBlue/10 text-techBlue flex items-center justify-center mb-4">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+            </div>
+            <h3 class="text-lg font-bold text-slate-900 dark:text-white mb-2" data-i18n="features.c3.title">TS / ESM / CJS 模块图与缓存</h3>
+            <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed" data-i18n-html="features.c3.desc">
+              内置 TypeScript AST 依赖解析与转译，支持 <code class="font-mono text-xs text-techBlue">tsconfig.json</code>（<code class="font-mono text-xs text-techBlue">extends</code> / <code class="font-mono text-xs text-techBlue">paths</code>）、<code class="font-mono text-xs text-techBlue">exports</code> 子路径与内联 Source Map；支持原子化外部缓存与 <code class="font-mono text-xs text-techBlue">inspect/check --json</code>。
+            </p>
+          </div>
+
+          <!-- Card 4 -->
+          <div class="p-6 rounded-xl border border-slate-200 dark:border-navy-700 bg-slate-50/70 dark:bg-navy-800/80 hover:border-techOrange dark:hover:border-techOrange transition-colors">
+            <div class="w-10 h-10 rounded-lg bg-techOrange/10 text-techOrange flex items-center justify-center mb-4">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>
+            </div>
+            <h3 class="text-lg font-bold text-slate-900 dark:text-white mb-2" data-i18n="features.c4.title">零 Node 依赖的内置包管理器</h3>
+            <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed" data-i18n-html="features.c4.desc">
+              通过 <code class="font-mono text-xs text-techOrange">vjsx install / repair / ls / remove</code> 直接安装 npm 包并生成 <code class="font-mono text-xs text-techOrange">package-lock.json</code> v3；安装前自动静态预检依赖图，提前拦截不支持的原生插件。
+            </p>
+          </div>
+
+          <!-- Card 5 -->
+          <div class="p-6 rounded-xl border border-slate-200 dark:border-navy-700 bg-slate-50/70 dark:bg-navy-800/80 hover:border-techBlue dark:hover:border-techBlue transition-colors">
+            <div class="w-10 h-10 rounded-lg bg-techBlue/10 text-techBlue flex items-center justify-center mb-4">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+            </div>
+            <h3 class="text-lg font-bold text-slate-900 dark:text-white mb-2" data-i18n="features.c5.title">字节码编译与单文件原生分发</h3>
+            <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed" data-i18n-html="features.c5.desc">
+              支持单文件字节码 <code class="font-mono text-xs text-techBlue">.qbc</code>、自包含项目包 <code class="font-mono text-xs text-techBlue">.vjsx</code>（带 ABI 与 SHA-256 校验），以及 <code class="font-mono text-xs text-techBlue">vjsx build</code> 一键产出单文件原生可执行程序，运行时不再读取源码。
+            </p>
+          </div>
+
+          <!-- Card 6 -->
+          <div class="p-6 rounded-xl border border-slate-200 dark:border-navy-700 bg-slate-50/70 dark:bg-navy-800/80 hover:border-techOrange dark:hover:border-techOrange transition-colors">
+            <div class="w-10 h-10 rounded-lg bg-techOrange/10 text-techOrange flex items-center justify-center mb-4">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9"/></svg>
+            </div>
+            <h3 class="text-lg font-bold text-slate-900 dark:text-white mb-2" data-i18n="features.c6.title">原生异步网络、加密与数据库</h3>
+            <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed" data-i18n-html="features.c6.desc">
+              线程隔离的原生 <code class="font-mono text-xs text-techOrange">fetch</code> 与 OpenSSL <code class="font-mono text-xs text-techOrange">WebSocket</code>、Web Crypto + <code class="font-mono text-xs text-techOrange">node:crypto</code> (Ed25519/ECDSA)、<code class="font-mono text-xs text-techOrange">node:fs</code> / <code class="font-mono text-xs text-techOrange">fs.watch</code>、以及 <code class="font-mono text-xs text-techOrange">node:sqlite</code> / <code class="font-mono text-xs text-techOrange">mysql</code>。
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Verified Ecosystem Section (NEW CORE SECTION) -->
+    <section id="ecosystem" class="py-20 border-t border-slate-200 dark:border-navy-700/70 bg-slate-50/70 dark:bg-navy-900/40">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-10">
+          <div class="max-w-2xl">
+            <p class="text-xs font-bold uppercase tracking-widest text-techOrange mb-2" data-i18n="eco.eyebrow">已跑通生态库</p>
+            <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white" data-i18n="eco.title">
+              真实 npm 生态实战验证
+            </h2>
+            <p class="mt-3 text-slate-600 dark:text-slate-400" data-i18n="eco.desc">
+              vjsx 不做空泛的“完全兼容 Node”承诺，而是通过固定版本的集成夹具、CI 回归测试与真实示例，逐一验证核心场景下的第三方库可用性。
+            </p>
+          </div>
+
+          <!-- Category Filter Pills -->
+          <div class="flex flex-wrap items-center gap-2 text-xs font-semibold" role="group" aria-label="Ecosystem category filter">
+            <button type="button" data-eco-filter="all"
+              class="eco-filter-btn px-3.5 py-1.5 rounded-full border border-techBlue bg-techBlue text-white transition-colors"
+              data-i18n="eco.filterAll">全部 (6)</button>
+            <button type="button" data-eco-filter="ci"
+              class="eco-filter-btn px-3.5 py-1.5 rounded-full border border-slate-300 dark:border-navy-700 bg-white dark:bg-navy-800 text-slate-600 dark:text-slate-300 hover:border-techBlue hover:text-techBlue transition-colors"
+              data-i18n="eco.filterCi">CI 持续门禁</button>
+            <button type="button" data-eco-filter="ai"
+              class="eco-filter-btn px-3.5 py-1.5 rounded-full border border-slate-300 dark:border-navy-700 bg-white dark:bg-navy-800 text-slate-600 dark:text-slate-300 hover:border-techBlue hover:text-techBlue transition-colors"
+              data-i18n="eco.filterAi">AI &amp; Agent</button>
+            <button type="button" data-eco-filter="im-data"
+              class="eco-filter-btn px-3.5 py-1.5 rounded-full border border-slate-300 dark:border-navy-700 bg-white dark:bg-navy-800 text-slate-600 dark:text-slate-300 hover:border-techBlue hover:text-techBlue transition-colors"
+              data-i18n="eco.filterImData">IM / 行情 / 解析</button>
+          </div>
+        </div>
+
+        <!-- Ecosystem Cards Grid -->
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <!-- Eco 1: OpenAI & Vercel AI SDK -->
+          <article data-eco-tags="ci ai" class="eco-card flex flex-col justify-between p-6 rounded-xl border border-slate-200 dark:border-navy-700 bg-white dark:bg-navy-800/90 hover:border-techBlue transition-colors shadow-sm">
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-3">
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25">
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                  <span data-i18n="eco.badgeCi">CI 持续验证</span>
+                </span>
+                <span class="text-[11px] font-mono text-slate-400">LLM &amp; Streaming</span>
+              </div>
+
+              <h3 class="text-lg font-bold text-slate-900 dark:text-white mb-2">OpenAI SDK &amp; Vercel AI SDK</h3>
+
+              <div class="flex flex-wrap gap-1.5 mb-3 font-mono text-[11px]">
+                <span class="px-2 py-0.5 rounded bg-techBlue/10 text-techBlue border border-techBlue/20">openai@6.34.0</span>
+                <span class="px-2 py-0.5 rounded bg-techBlue/10 text-techBlue border border-techBlue/20">ai@6.0.168</span>
+                <span class="px-2 py-0.5 rounded bg-slate-100 dark:bg-navy-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-navy-700">@ai-sdk/openai-compatible@2.0.41</span>
+              </div>
+
+              <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed" data-i18n="eco.e1.desc">
+                在 Ubuntu CI 门禁中通过本地确定性服务持续跑通：模型列表获取、Chat Completions、OpenAI SSE 流式迭代，以及 Vercel AI SDK 的 generateText 与 streamText 流式生成（覆盖 zod 依赖链）。
+              </p>
+            </div>
+
+            <div class="mt-5 pt-4 border-t border-slate-100 dark:border-navy-700/80 flex items-center justify-between gap-2 text-xs">
+              <div class="flex flex-wrap gap-1.5 font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                <span>fetch</span><span>&bull;</span><span>Streams</span><span>&bull;</span><span>.mts</span>
+              </div>
+              <a href="https://github.com/guweigang/vjsx/tree/main/tests/integration/openai_sdk" target="_blank" rel="noopener noreferrer"
+                class="font-mono text-techBlue hover:underline shrink-0">openai_sdk &rarr;</a>
+            </div>
+          </article>
+
+          <!-- Eco 2: Pi Durable -->
+          <article data-eco-tags="ci ai" class="eco-card flex flex-col justify-between p-6 rounded-xl border border-slate-200 dark:border-navy-700 bg-white dark:bg-navy-800/90 hover:border-techOrange transition-colors shadow-sm">
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-3">
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25">
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                  <span data-i18n="eco.badgeCiDemo">CI 持续验证 + Demo</span>
+                </span>
+                <span class="text-[11px] font-mono text-slate-400">Durable Agent</span>
+              </div>
+
+              <h3 class="text-lg font-bold text-slate-900 dark:text-white mb-2">Pi Durable &amp; Pi AI</h3>
+
+              <div class="flex flex-wrap gap-1.5 mb-3 font-mono text-[11px]">
+                <span class="px-2 py-0.5 rounded bg-techOrange/10 text-techOrange border border-techOrange/20">@earendil-works/pi-durable@1.6.1</span>
+                <span class="px-2 py-0.5 rounded bg-slate-100 dark:bg-navy-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-navy-700">pi-ai / chord / pi-schema@1.6.1</span>
+              </div>
+
+              <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed" data-i18n="eco.e2.desc">
+                完整跑通 JSONL（含 fsync 与尾部半行损坏修复）与 node:sqlite Checkpoint 崩溃恢复、进程强杀后同请求续跑、JS Tool Call 与 DeepSeek 流式对话示例。
+              </p>
+            </div>
+
+            <div class="mt-5 pt-4 border-t border-slate-100 dark:border-navy-700/80 flex items-center justify-between gap-2 text-xs">
+              <div class="flex flex-wrap gap-1.5 font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                <span>node:sqlite</span><span>&bull;</span><span>fs handles</span><span>&bull;</span><span>fetch</span>
+              </div>
+              <a href="https://github.com/guweigang/vjsx/tree/main/examples/pi_durable_demo" target="_blank" rel="noopener noreferrer"
+                class="font-mono text-techOrange hover:underline shrink-0">pi_durable_demo &rarr;</a>
+            </div>
+          </article>
+
+          <!-- Eco 3: Satori + Adapter Lark -->
+          <article data-eco-tags="im-data" class="eco-card flex flex-col justify-between p-6 rounded-xl border border-slate-200 dark:border-navy-700 bg-white dark:bg-navy-800/90 hover:border-techBlue transition-colors shadow-sm">
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-3">
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-techBlue/10 text-techBlue border border-techBlue/25">
+                  <span class="w-1.5 h-1.5 rounded-full bg-techBlue"></span>
+                  <span data-i18n="eco.badgeGateway">本地网关 + 单文件验证</span>
+                </span>
+                <span class="text-[11px] font-mono text-slate-400">IM / Feishu</span>
+              </div>
+
+              <h3 class="text-lg font-bold text-slate-900 dark:text-white mb-2" data-i18n="eco.e3.title">Satori &amp; 飞书适配器 (Lark)</h3>
+
+              <div class="flex flex-wrap gap-1.5 mb-3 font-mono text-[11px]">
+                <span class="px-2 py-0.5 rounded bg-techBlue/10 text-techBlue border border-techBlue/20">@satorijs/core@4.6.0</span>
+                <span class="px-2 py-0.5 rounded bg-techBlue/10 text-techBlue border border-techBlue/20">@satorijs/adapter-lark@3.12.6</span>
+                <span class="px-2 py-0.5 rounded bg-slate-100 dark:bg-navy-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-navy-700">cordis@3.18.1 / protobufjs@8.8.1</span>
+              </div>
+
+              <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed" data-i18n="eco.e3.desc">
+                基于原生 OpenSSL WebSocket (WS/WSS) 跑通飞书网关发现、长连接心跳、Protobuf 帧编解码、事件 ACK、回复与主动推送，并已通过 .vjsx 与单文件原生可执行程序实测。
+              </p>
+            </div>
+
+            <div class="mt-5 pt-4 border-t border-slate-100 dark:border-navy-700/80 flex items-center justify-between gap-2 text-xs">
+              <div class="flex flex-wrap gap-1.5 font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                <span>WebSocket</span><span>&bull;</span><span>Protobuf</span><span>&bull;</span><span>vjsx build</span>
+              </div>
+              <a href="https://github.com/guweigang/vjsx/blob/main/docs/websocket-host.md" target="_blank" rel="noopener noreferrer"
+                class="font-mono text-techBlue hover:underline shrink-0">websocket-host &rarr;</a>
+            </div>
+          </article>
+
+          <!-- Eco 4: Stock SDK -->
+          <article data-eco-tags="im-data" class="eco-card flex flex-col justify-between p-6 rounded-xl border border-slate-200 dark:border-navy-700 bg-white dark:bg-navy-800/90 hover:border-techOrange transition-colors shadow-sm">
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-3">
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-techOrange/10 text-techOrange border border-techOrange/25">
+                  <span class="w-1.5 h-1.5 rounded-full bg-techOrange"></span>
+                  <span data-i18n="eco.badgeDemo">实测示例 + 单文件打包</span>
+                </span>
+                <span class="text-[11px] font-mono text-slate-400">Market Data</span>
+              </div>
+
+              <h3 class="text-lg font-bold text-slate-900 dark:text-white mb-2" data-i18n="eco.e4.title">Stock SDK 实时行情管道</h3>
+
+              <div class="flex flex-wrap gap-1.5 mb-3 font-mono text-[11px]">
+                <span class="px-2 py-0.5 rounded bg-techOrange/10 text-techOrange border border-techOrange/20">stock-sdk@2.4.1</span>
+              </div>
+
+              <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed" data-i18n="eco.e4.desc">
+                支持 A 股实时行情查询（如 600519 贵州茅台）与指标计算管道，重点验证 GBK TextDecoder 解码、Intl 时区转换与原生 fetch，可直接构建为独立二进制 stock-app。
+              </p>
+            </div>
+
+            <div class="mt-5 pt-4 border-t border-slate-100 dark:border-navy-700/80 flex items-center justify-between gap-2 text-xs">
+              <div class="flex flex-wrap gap-1.5 font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                <span>GBK Encoding</span><span>&bull;</span><span>Intl</span><span>&bull;</span><span>fetch</span>
+              </div>
+              <a href="https://github.com/guweigang/vjsx/tree/main/examples/stock_demo" target="_blank" rel="noopener noreferrer"
+                class="font-mono text-techOrange hover:underline shrink-0">stock_demo &rarr;</a>
+            </div>
+          </article>
+
+          <!-- Eco 5: Defuddle + LinkeDOM -->
+          <article data-eco-tags="im-data" class="eco-card flex flex-col justify-between p-6 rounded-xl border border-slate-200 dark:border-navy-700 bg-white dark:bg-navy-800/90 hover:border-techBlue transition-colors shadow-sm">
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-3">
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-techBlue/10 text-techBlue border border-techBlue/25">
+                  <span class="w-1.5 h-1.5 rounded-full bg-techBlue"></span>
+                  <span data-i18n="eco.badgeVerified">实测场景验证</span>
+                </span>
+                <span class="text-[11px] font-mono text-slate-400">HTML &rarr; Markdown</span>
+              </div>
+
+              <h3 class="text-lg font-bold text-slate-900 dark:text-white mb-2">Defuddle &amp; LinkeDOM</h3>
+
+              <div class="flex flex-wrap gap-1.5 mb-3 font-mono text-[11px]">
+                <span class="px-2 py-0.5 rounded bg-techBlue/10 text-techBlue border border-techBlue/20">defuddle (defuddle/node)</span>
+                <span class="px-2 py-0.5 rounded bg-slate-100 dark:bg-navy-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-navy-700">linkedom</span>
+              </div>
+
+              <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed" data-i18n="eco.e5.desc">
+                无需完整浏览器引擎，利用 LinkeDOM 解析复杂网页 HTML（如公众号文章），搭配 Defuddle 提取标题、正文与链接并转换为干净 Markdown，已列入持续回归计划。
+              </p>
+            </div>
+
+            <div class="mt-5 pt-4 border-t border-slate-100 dark:border-navy-700/80 flex items-center justify-between gap-2 text-xs">
+              <div class="flex flex-wrap gap-1.5 font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                <span>DOM Parser</span><span>&bull;</span><span>ESM/CJS</span><span>&bull;</span><span>URL</span>
+              </div>
+              <a href="https://github.com/guweigang/vjsx/blob/main/docs/PACKAGE_CONFORMANCE.md" target="_blank" rel="noopener noreferrer"
+                class="font-mono text-techBlue hover:underline shrink-0">conformance &rarr;</a>
+            </div>
+          </article>
+
+          <!-- Eco 6: TypeScript & Built-in Package Installer -->
+          <article data-eco-tags="ci" class="eco-card flex flex-col justify-between p-6 rounded-xl border border-slate-200 dark:border-navy-700 bg-white dark:bg-navy-800/90 hover:border-techOrange transition-colors shadow-sm">
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-3">
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25">
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                  <span data-i18n="eco.badgeCrossPlatform">全平台 CI 验证</span>
+                </span>
+                <span class="text-[11px] font-mono text-slate-400">Toolchain</span>
+              </div>
+
+              <h3 class="text-lg font-bold text-slate-900 dark:text-white mb-2" data-i18n="eco.e6.title">TypeScript 运行时 &amp; npm 包安装器</h3>
+
+              <div class="flex flex-wrap gap-1.5 mb-3 font-mono text-[11px]">
+                <span class="px-2 py-0.5 rounded bg-techOrange/10 text-techOrange border border-techOrange/20">typescript (bundled)</span>
+                <span class="px-2 py-0.5 rounded bg-slate-100 dark:bg-navy-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-navy-700">is-number@7.0.0 smoke</span>
+              </div>
+
+              <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed" data-i18n="eco.e6.desc">
+                内嵌 gzip 压缩的 TypeScript 编译器负责 AST 扫描与实时转译；vjsx install 在 Linux、macOS 与 Windows MSVC CI 上持续验证 tar 校验解包、lockfile v3 与依赖图预检。
+              </p>
+            </div>
+
+            <div class="mt-5 pt-4 border-t border-slate-100 dark:border-navy-700/80 flex items-center justify-between gap-2 text-xs">
+              <div class="flex flex-wrap gap-1.5 font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                <span>tsconfig</span><span>&bull;</span><span>SourceMap</span><span>&bull;</span><span>lockfile v3</span>
+              </div>
+              <a href="https://github.com/guweigang/vjsx/blob/main/docs/MODULE_SYSTEM.md" target="_blank" rel="noopener noreferrer"
+                class="font-mono text-techOrange hover:underline shrink-0">module-system &rarr;</a>
+            </div>
+          </article>
+        </div>
+
+        <!-- Honest Conformance Policy Callout -->
+        <div class="mt-8 p-4 sm:p-5 rounded-xl border border-slate-200 dark:border-navy-700 bg-white/80 dark:bg-navy-950/70 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div class="flex items-start gap-3">
+            <div class="mt-0.5 shrink-0 w-7 h-7 rounded-lg bg-techBlue/10 text-techBlue flex items-center justify-center">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+            </div>
+            <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed" data-i18n-html="eco.policyNote">
+              <strong class="text-slate-900 dark:text-white font-semibold">务实兼容边界：</strong>上述验证仅对应已锁定版本与实测覆盖路径，不代表任意原生 C++ 插件（<code class="font-mono text-xs">.node</code> / N-API）或全部 Node API 均可直接运行。安装前可用 <code class="font-mono text-xs text-techBlue">vjsx check --json</code> 静态核验项目依赖图。
+            </p>
+          </div>
+          <a href="https://github.com/guweigang/vjsx/blob/main/docs/PACKAGE_CONFORMANCE.md" target="_blank" rel="noopener noreferrer"
+            class="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold border border-slate-200 dark:border-navy-700 hover:border-techBlue text-slate-700 dark:text-slate-200 hover:text-techBlue transition-colors"
+            data-i18n="eco.policyLink">
+            阅读 Conformance 政策 &rarr;
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Architecture & Compatibility Matrix -->
+    <section id="architecture" class="py-20 border-t border-slate-200 dark:border-navy-700/70">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="text-center max-w-2xl mx-auto mb-14">
+          <p class="text-xs font-bold uppercase tracking-widest text-techBlue mb-2" data-i18n="arch.eyebrow">架构与能力矩阵</p>
+          <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white" data-i18n="arch.title">
+            清晰分层的执行链路与宿主契约
+          </h2>
+          <p class="mt-3 text-slate-600 dark:text-slate-400" data-i18n="arch.desc">
+            工作线程只持有 V 原生数据，永不触碰 QuickJS 对象；所有宿主 I/O、异步唤醒与生命周期回收严格遵循单一所有权边界。
+          </p>
+        </div>
+
+        <!-- 4-Stage Layered Flow -->
+        <div class="grid grid-cols-1 lg:grid-cols-7 gap-4 items-stretch mb-16">
+          <div class="lg:col-span-1 p-5 rounded-xl border-2 border-techBlue/50 bg-white dark:bg-navy-800 flex flex-col justify-center text-center shadow-sm">
+            <span class="text-[11px] font-mono uppercase tracking-wider text-techBlue font-semibold mb-1">01</span>
+            <h3 class="font-bold text-slate-900 dark:text-white text-sm" data-i18n="arch.s1.title">V 宿主应用</h3>
+            <p class="mt-2 text-xs text-slate-500 dark:text-slate-400" data-i18n="arch.s1.desc">ExtensionSession、SessionLane 与自定义 V 服务绑定</p>
+          </div>
+
+          <div class="flex items-center justify-center py-1 lg:py-0">
+            <svg class="w-6 h-6 text-techBlue rotate-90 lg:rotate-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
+            </svg>
+          </div>
+
+          <div class="lg:col-span-1 p-5 rounded-xl border-2 border-slate-300 dark:border-navy-600 bg-white dark:bg-navy-800 flex flex-col justify-center text-center shadow-sm">
+            <span class="text-[11px] font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400 font-semibold mb-1">02</span>
+            <h3 class="font-bold text-slate-900 dark:text-white text-sm" data-i18n="arch.s2.title">桥接层 &amp; HostPolicy</h3>
+            <p class="mt-2 text-xs text-slate-500 dark:text-slate-400" data-i18n="arch.s2.desc">显式权限策略、内存/栈/Deadline 限制与异步完成队列</p>
+          </div>
+
+          <div class="flex items-center justify-center py-1 lg:py-0">
+            <svg class="w-6 h-6 text-techOrange rotate-90 lg:rotate-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
+            </svg>
+          </div>
+
+          <div class="lg:col-span-1 p-5 rounded-xl border-2 border-techOrange/60 bg-white dark:bg-navy-800 flex flex-col justify-center text-center shadow-sm">
+            <span class="text-[11px] font-mono uppercase tracking-wider text-techOrange font-semibold mb-1">03</span>
+            <h3 class="font-bold text-slate-900 dark:text-white text-sm" data-i18n="arch.s3.title">quickjs-ng 0.18 VM</h3>
+            <p class="mt-2 text-xs text-slate-500 dark:text-slate-400" data-i18n="arch.s3.desc">字节码虚拟机、事件循环、动态 import() 与三大 Profile</p>
+          </div>
+
+          <div class="flex items-center justify-center py-1 lg:py-0">
+            <svg class="w-6 h-6 text-techBlue rotate-90 lg:rotate-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
+            </svg>
+          </div>
+
+          <div class="lg:col-span-1 p-5 rounded-xl border-2 border-techBlue/50 bg-white dark:bg-navy-800 flex flex-col justify-center text-center shadow-sm">
+            <span class="text-[11px] font-mono uppercase tracking-wider text-techBlue font-semibold mb-1">04</span>
+            <h3 class="font-bold text-slate-900 dark:text-white text-sm" data-i18n="arch.s4.title">模块图与交付产物</h3>
+            <p class="mt-2 text-xs text-slate-500 dark:text-slate-400" data-i18n="arch.s4.desc">JS/TS 源码、.qbc 字节码、.vjsx 包与单文件可执行程序</p>
+          </div>
+        </div>
+
+        <!-- Runtime Profiles Matrix + Supported API Surface -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <!-- Left: Profile Matrix Table -->
+          <div class="lg:col-span-7 rounded-xl border border-slate-200 dark:border-navy-700 bg-white dark:bg-navy-800/80 overflow-hidden shadow-sm">
+            <div class="px-5 py-3.5 border-b border-slate-200 dark:border-navy-700 bg-slate-50/80 dark:bg-navy-900/70 flex items-center justify-between">
+              <h3 class="text-sm font-bold text-slate-900 dark:text-white" data-i18n="matrix.title">Runtime Profiles 能力矩阵</h3>
+              <span class="text-[11px] font-mono text-slate-500 dark:text-slate-400">vjsx capabilities</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs sm:text-[13px]">
+                <thead>
+                  <tr class="border-b border-slate-200 dark:border-navy-700 text-slate-500 dark:text-slate-400 font-mono">
+                    <th class="py-3 px-4 font-semibold" data-i18n="matrix.colCap">能力域</th>
+                    <th class="py-3 px-3 font-semibold text-techBlue">node</th>
+                    <th class="py-3 px-3 font-semibold text-techOrange">script</th>
+                    <th class="py-3 px-3 font-semibold text-slate-700 dark:text-slate-200">browser</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 dark:divide-navy-700/60">
+                  <tr>
+                    <td class="py-2.5 px-4 font-medium text-slate-800 dark:text-slate-200" data-i18n="matrix.r1">ESM / CJS / TypeScript 模块图</td>
+                    <td class="py-2.5 px-3 text-emerald-600 dark:text-emerald-400 font-semibold" data-i18n="matrix.yes">支持</td>
+                    <td class="py-2.5 px-3 text-emerald-600 dark:text-emerald-400 font-semibold" data-i18n="matrix.yes">支持</td>
+                    <td class="py-2.5 px-3 text-emerald-600 dark:text-emerald-400 font-semibold" data-i18n="matrix.yes">支持</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2.5 px-4 font-medium text-slate-800 dark:text-slate-200" data-i18n="matrix.r2">Buffer / URL / URLPattern / Events</td>
+                    <td class="py-2.5 px-3 text-emerald-600 dark:text-emerald-400 font-semibold" data-i18n="matrix.subset">子集</td>
+                    <td class="py-2.5 px-3 text-emerald-600 dark:text-emerald-400 font-semibold" data-i18n="matrix.subset">子集</td>
+                    <td class="py-2.5 px-3 text-emerald-600 dark:text-emerald-400 font-semibold" data-i18n="matrix.subset">子集</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2.5 px-4 font-medium text-slate-800 dark:text-slate-200" data-i18n="matrix.r3">原生 fetch &amp; WebSocket (WS/WSS)</td>
+                    <td class="py-2.5 px-3 text-techBlue font-medium" data-i18n="matrix.policy">策略可控</td>
+                    <td class="py-2.5 px-3 text-techBlue font-medium" data-i18n="matrix.policy">策略可控</td>
+                    <td class="py-2.5 px-3 text-emerald-600 dark:text-emerald-400 font-semibold" data-i18n="matrix.yes">支持</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2.5 px-4 font-medium text-slate-800 dark:text-slate-200" data-i18n="matrix.r4">node:fs / fs.watch / child_process / HTTP</td>
+                    <td class="py-2.5 px-3 text-techBlue font-medium" data-i18n="matrix.policy">策略可控</td>
+                    <td class="py-2.5 px-3 text-slate-400" data-i18n="matrix.off">默认关闭</td>
+                    <td class="py-2.5 px-3 text-slate-400" data-i18n="matrix.absent">不暴露</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2.5 px-4 font-medium text-slate-800 dark:text-slate-200" data-i18n="matrix.r5">Web Crypto (SubtleCrypto)</td>
+                    <td class="py-2.5 px-3 text-emerald-600 dark:text-emerald-400 font-semibold" data-i18n="matrix.subset">子集</td>
+                    <td class="py-2.5 px-3 text-slate-400" data-i18n="matrix.absent">不暴露</td>
+                    <td class="py-2.5 px-3 text-emerald-600 dark:text-emerald-400 font-semibold" data-i18n="matrix.subset">子集</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2.5 px-4 font-medium text-slate-800 dark:text-slate-200" data-i18n="matrix.r6">node:crypto (Ed25519) &amp; node:zlib</td>
+                    <td class="py-2.5 px-3 text-emerald-600 dark:text-emerald-400 font-semibold" data-i18n="matrix.subset">子集</td>
+                    <td class="py-2.5 px-3 text-slate-400" data-i18n="matrix.absent">不暴露</td>
+                    <td class="py-2.5 px-3 text-slate-400" data-i18n="matrix.absent">不暴露</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2.5 px-4 font-medium text-slate-800 dark:text-slate-200" data-i18n="matrix.r7">node:sqlite / sqlite / mysql 驱动</td>
+                    <td class="py-2.5 px-3 text-techOrange font-medium" data-i18n="matrix.trusted">受信任策略</td>
+                    <td class="py-2.5 px-3 text-slate-500 dark:text-slate-400" data-i18n="matrix.optin">需显式开启</td>
+                    <td class="py-2.5 px-3 text-slate-400" data-i18n="matrix.absent">不暴露</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Right: Built-in APIs & Platforms -->
+          <div class="lg:col-span-5 space-y-6">
+            <div class="p-5 rounded-xl border border-slate-200 dark:border-navy-700 bg-white dark:bg-navy-800/80 shadow-sm">
+              <h3 class="text-sm font-bold text-slate-900 dark:text-white mb-3" data-i18n="apis.title">内置 Web &amp; Node 核心接口速览</h3>
+              <div class="space-y-3 text-xs">
+                <div>
+                  <div class="font-semibold text-techBlue mb-1.5" data-i18n="apis.g1">Web Crypto &amp; 加密</div>
+                  <p class="text-slate-600 dark:text-slate-400 leading-relaxed font-mono text-[11.5px]">
+                    SHA-1/256/384/512 &bull; HMAC &bull; AES-CBC / AES-CTR &bull; PBKDF2 &bull; Ed25519 (PEM/DER/JWK) &bull; ECDSA P-256/384/521 (IEEE P1363 / ACME)
+                  </p>
+                </div>
+                <div>
+                  <div class="font-semibold text-techOrange mb-1.5" data-i18n="apis.g2">Web 平台标准</div>
+                  <p class="text-slate-600 dark:text-slate-400 leading-relaxed font-mono text-[11.5px]">
+                    fetch / Request / Response / Headers &bull; WebSocket (WS/WSS) &bull; Streams &bull; Encoding (UTF-8/GBK) &bull; Intl &bull; Blob / File / FormData &bull; URLPattern &bull; AbortSignal
+                  </p>
+                </div>
+                <div>
+                  <div class="font-semibold text-slate-800 dark:text-slate-200 mb-1.5" data-i18n="apis.g3">Node 兼容模块与数据库</div>
+                  <p class="text-slate-600 dark:text-slate-400 leading-relaxed font-mono text-[11.5px]">
+                    node:fs &amp; node:fs/promises (FileHandle, statfs, watch) &bull; node:path &bull; node:os &bull; node:child_process &bull; node:timers/promises &bull; node:zlib &bull; node:sqlite / sqlite / mysql
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div class="p-5 rounded-xl border border-slate-200 dark:border-navy-700 bg-white dark:bg-navy-800/80 shadow-sm">
+              <div class="flex items-center justify-between mb-3">
+                <h3 class="text-sm font-bold text-slate-900 dark:text-white" data-i18n="platforms.title">官方 CI &amp; 预编译支持平台</h3>
+                <span class="text-[11px] font-mono text-emerald-600 dark:text-emerald-400" data-i18n="platforms.badge">5 平台烟测</span>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 font-mono text-[11.5px]">
+                <div class="px-2.5 py-2 rounded-lg bg-slate-50 dark:bg-navy-900 border border-slate-200 dark:border-navy-700 text-slate-700 dark:text-slate-200">Linux x64</div>
+                <div class="px-2.5 py-2 rounded-lg bg-slate-50 dark:bg-navy-900 border border-slate-200 dark:border-navy-700 text-slate-700 dark:text-slate-200">Linux arm64</div>
+                <div class="px-2.5 py-2 rounded-lg bg-slate-50 dark:bg-navy-900 border border-slate-200 dark:border-navy-700 text-slate-700 dark:text-slate-200">macOS arm64</div>
+                <div class="px-2.5 py-2 rounded-lg bg-slate-50 dark:bg-navy-900 border border-slate-200 dark:border-navy-700 text-slate-700 dark:text-slate-200">macOS x64</div>
+                <div class="px-2.5 py-2 rounded-lg bg-slate-50 dark:bg-navy-900 border border-slate-200 dark:border-navy-700 text-slate-700 dark:text-slate-200 sm:col-span-2">Windows x64 (MSVC)</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Quick Start Section -->
+    <section id="quickstart" class="py-20 border-t border-slate-200 dark:border-navy-700/70 bg-slate-50/70 dark:bg-navy-900/40">
+      <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="text-center mb-10">
+          <p class="text-xs font-bold uppercase tracking-widest text-techOrange mb-2" data-i18n="qs.eyebrow">快速开始</p>
+          <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white" data-i18n="qs.title">
+            几条命令即可运行、打包与嵌入
+          </h2>
+          <p class="mt-2.5 text-sm text-slate-600 dark:text-slate-400" data-i18n="qs.desc">
+            以下均为仓库真实 CLI 命令与 V API，可直接复制验证。
+          </p>
+        </div>
+
+        <div class="rounded-xl border border-slate-200 dark:border-navy-700 bg-navy-950 overflow-hidden shadow-xl w-full">
+          <!-- Tab Bar -->
+          <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-navy-900 border-b border-navy-700">
+            <div class="flex flex-wrap items-center gap-1.5 text-xs font-mono" role="tablist">
+              <button type="button" data-qs-tab="install"
+                class="qs-tab px-3 py-1.5 rounded-md bg-navy-800 text-techBlue border border-techBlue/40 font-medium transition-colors"
+                role="tab" aria-selected="true" data-i18n="qs.tInstall">
+                安装与构建
+              </button>
+              <button type="button" data-qs-tab="cli"
+                class="qs-tab px-3 py-1.5 rounded-md text-slate-400 hover:text-white border border-transparent font-medium transition-colors"
+                role="tab" aria-selected="false" data-i18n="qs.tCli">
+                运行与包管理
+              </button>
+              <button type="button" data-qs-tab="bundle"
+                class="qs-tab px-3 py-1.5 rounded-md text-slate-400 hover:text-white border border-transparent font-medium transition-colors"
+                role="tab" aria-selected="false" data-i18n="qs.tBundle">
+                编译与单文件打包
+              </button>
+              <button type="button" data-qs-tab="embed"
+                class="qs-tab px-3 py-1.5 rounded-md text-slate-400 hover:text-white border border-transparent font-medium transition-colors"
+                role="tab" aria-selected="false" data-i18n="qs.tEmbed">
+                嵌入 V 项目
+              </button>
+            </div>
+
+            <button id="copyQsBtn" type="button"
+              class="px-2.5 py-1.5 rounded-md text-xs font-mono text-slate-300 bg-navy-800 hover:bg-techBlue hover:text-white transition-colors flex items-center gap-1.5">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+              <span class="copy-label" data-i18n="common.copy">复制</span>
+            </button>
+          </div>
+
+          <!-- Fixed-height container locks height across Quick Start tabs -->
+          <div class="w-full h-[420px] font-mono text-[13px] leading-relaxed text-slate-200 code-panels-stack">
+            <pre data-qs-panel="install" class="qs-code-panel p-6 code-scroll active"><code><span class="text-slate-500"># 1. Install as a V module</span>
+<span class="text-techOrange">$</span> v install vjsx
+
+<span class="text-slate-500"># 2. Or build standalone vjsx CLI from source (auto-fetches pinned quickjs-ng)</span>
+<span class="text-techOrange">$</span> ./scripts/build-vjsx.sh
+
+<span class="text-slate-500"># 3. Compile your V app with managed quickjs-ng source checkout</span>
+<span class="text-techOrange">$</span> VJS_QUICKJS_PATH=$(./scripts/ensure-quickjs.sh) v -d build_quickjs run main.v</code></pre>
+
+            <pre data-qs-panel="cli" class="qs-code-panel p-6 code-scroll"><code><span class="text-slate-500"># Execute JS or TypeScript ES modules directly</span>
+<span class="text-techOrange">$</span> ./vjsx --module ./app.mts
+
+<span class="text-slate-500"># Install npm packages without local Node/npm (writes package-lock.json v3)</span>
+<span class="text-techOrange">$</span> ./vjsx install openai@6.34.0
+<span class="text-techOrange">$</span> ./vjsx ls --depth 0
+
+<span class="text-slate-500"># Inspect static module graph &amp; runtime profile capabilities</span>
+<span class="text-techOrange">$</span> ./vjsx inspect --json --runtime node ./src/main.mts
+<span class="text-techOrange">$</span> ./vjsx capabilities --runtime browser</code></pre>
+
+            <pre data-qs-panel="bundle" class="qs-code-panel p-6 code-scroll"><code><span class="text-slate-500"># Compile a self-contained UMD/CommonJS file to QuickJS bytecode (.qbc)</span>
+<span class="text-techOrange">$</span> ./vjsx compile --entry-only --runtime node ./vendor/parser.umd.js -o parser.qbc
+
+<span class="text-slate-500"># Bundle the reachable JS/TS/CJS/JSON graph into a portable .vjsx artifact</span>
+<span class="text-techOrange">$</span> ./vjsx compile --bundle --runtime node ./src/main.ts -o myapp.vjsx
+<span class="text-techOrange">$</span> ./vjsx run myapp.vjsx
+
+<span class="text-slate-500"># Package into a single native executable (no source or node_modules needed)</span>
+<span class="text-techOrange">$</span> ./vjsx build --runtime node ./src/main.ts -o myapp
+<span class="text-techOrange">$</span> ./myapp arg1 arg2</code></pre>
+
+            <pre data-qs-panel="embed" class="qs-code-panel p-6 code-scroll"><code><span class="text-techBlue">import</span> os
+<span class="text-techBlue">import</span> vjsx
+
+<span class="text-techBlue">fn</span> <span class="text-techOrange">main</span>() {
+    <span class="text-techBlue">mut</span> session := vjsx.<span class="text-techOrange">new_node_runtime_session</span>(
+        vjsx.ContextConfig{},
+        vjsx.NodeRuntimeConfig{},
+    )
+    <span class="text-techBlue">defer</span> { session.<span class="text-techOrange">close</span>() }
+
+    ctx := session.<span class="text-techOrange">context</span>()
+    bundle := os.<span class="text-techOrange">read_bytes</span>(<span class="text-emerald-400">'myapp.vjsx'</span>) <span class="text-techBlue">or</span> { <span class="text-techBlue">panic</span>(err) }
+
+    <span class="text-techBlue">mut</span> app := ctx.<span class="text-techOrange">load_bundle</span>(bundle) <span class="text-techBlue">or</span> { <span class="text-techBlue">panic</span>(err) }
+    result := app.<span class="text-techOrange">call_export</span>(<span class="text-emerald-400">'main'</span>) <span class="text-techBlue">or</span> { <span class="text-techBlue">panic</span>(err) }
+    <span class="text-techOrange">println</span>(result.<span class="text-techOrange">to_string</span>())
+}</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 7. Footer -->
+  <footer class="border-t border-slate-200 dark:border-navy-700/80 py-10 bg-white dark:bg-navy-950">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-center justify-between gap-6">
+      <div class="flex flex-wrap items-center justify-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+        <div class="flex items-center gap-2">
+          <svg width="24" height="21" viewBox="0 0 120 105" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <path d="M4 10H38L52 36L40 48L28 24H20L48 76L62 50L70 62L48 100L4 10Z" fill="#0099FF" />
+            <path d="M58 55L82 10H116L98 43C95 49 97 53 103 55C96 58 91 63 87 71L74 96C70 102 64 104 56 104H46L54 89H59C62 89 65 87 67 83L78 63C80 59 83 56 87 54C83 52 82 48 84 43L94 24H86L68 57L58 55Z" fill="#FF8C00" />
+          </svg>
+          <span class="font-extrabold text-sm tracking-tight">
+            <span class="text-navy-950 dark:text-techBlue">V</span><span class="text-techOrange">jsx</span>
+          </span>
+        </div>
+        <span class="text-slate-300 dark:text-navy-700">|</span>
+        <span>v1.0.0 &bull; MIT License</span>
+        <span class="text-slate-300 dark:text-navy-700">|</span>
+        <span data-i18n="footer.credit">基于 V 语言与 quickjs-ng 0.18 构建</span>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-center gap-5 text-xs font-medium text-slate-600 dark:text-slate-400">
+        <a href="https://github.com/guweigang/vjsx" target="_blank" rel="noopener noreferrer" class="hover:text-techBlue transition-colors">GitHub</a>
+        <a href="https://github.com/guweigang/vjsx/releases" target="_blank" rel="noopener noreferrer" class="hover:text-techBlue transition-colors">Releases</a>
+        <a href="https://github.com/guweigang/vjsx/blob/main/docs/EMBEDDING.md" target="_blank" rel="noopener noreferrer" class="hover:text-techBlue transition-colors" data-i18n="footer.embedding">嵌入指南</a>
+        <a href="https://github.com/guweigang/vjsx/blob/main/docs/NODE_COMPATIBILITY.md" target="_blank" rel="noopener noreferrer" class="hover:text-techBlue transition-colors" data-i18n="footer.nodeCompat">Node 兼容矩阵</a>
+        <a href="https://github.com/guweigang/vjsx/blob/main/docs/SUPPORT_MATRIX.md" target="_blank" rel="noopener noreferrer" class="hover:text-techBlue transition-colors" data-i18n="footer.support">支持范围</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Interactive Scripts (i18n, Theme, Tabs, Filter, Copy) -->
+  <script>
+    (function () {
+      const i18n = {
+        zh: {
+          pageTitle: 'Vjsx — 在 V 中原生运行 JS/TS',
+          'nav.features': '核心能力',
+          'nav.ecosystem': '已跑通生态',
+          'nav.architecture': '架构与兼容矩阵',
+          'nav.quickstart': '快速开始',
+          'common.copy': '复制',
+          'common.copied': '已复制',
+          'common.copyFailed': '失败',
+          'hero.badge': 'v1.0.0 • quickjs-ng 0.18 • V 语言 JS/TS 运行时',
+          'hero.titleLine1': '在 V 中原生运行',
+          'hero.titleLine2': 'JavaScript & TypeScript',
+          'hero.subtitle': '基于 quickjs-ng 0.18 的可嵌入运行时与独立工具链。内置 TS/ESM/CJS 模块图、三层安全隔离 Profile、零 Node 依赖包管理与单文件原生打包，已实战跑通 OpenAI SDK、Vercel AI SDK、Pi Durable、Satori 飞书与 Stock SDK。',
+          'hero.ctaStart': '快速开始',
+          'hero.ctaEcosystem': '查看已跑通生态库',
+          'hero.stat1': '0.18 引擎内核',
+          'hero.stat3': '全平台预编译发布',
+          'hero.stat4': '内置包管理与打包',
+          'hero.tabEmbed': 'V 宿主嵌入',
+          'hero.tabAi': 'AI SDK 流式',
+          'hero.tabNative': 'SQLite + Crypto',
+          'features.eyebrow': '核心能力',
+          'features.title': '为生产级嵌入与轻量分发而生',
+          'features.desc': '从底层安全沙箱、TypeScript 模块图到零 Node 依赖包管理与单文件原生打包，vjsx 提供完整且边界清晰的运行时工程能力。',
+          'features.c1.title': '托管运行时与显式安全边界',
+          'features.c1.desc': '提供 <code class="font-mono text-xs text-techBlue">RuntimeSession</code> 与线程安全 <code class="font-mono text-xs text-techBlue">SessionLane</code>，支持内存/栈/GC 上限、CPU Deadline、跨线程 <code class="font-mono text-xs text-techBlue">cancel()</code>，以及默认拒绝的 <code class="font-mono text-xs text-techBlue">HostPolicy</code> 权限边界。',
+          'features.c2.title': '三层 Runtime Profiles',
+          'features.c2.desc': '按需选择 <code class="font-mono text-xs text-techOrange">node</code>、<code class="font-mono text-xs text-techOrange">script</code> 或 <code class="font-mono text-xs text-techOrange">browser</code> 三套宿主配置，配合 <code class="font-mono text-xs text-techOrange">ExtensionSession</code> 与 <code class="font-mono text-xs text-techOrange">install_host_api</code> 精准暴露 V 宿主能力。',
+          'features.c3.title': 'TS / ESM / CJS 模块图与缓存',
+          'features.c3.desc': '内置 TypeScript AST 依赖解析与转译，支持 <code class="font-mono text-xs text-techBlue">tsconfig.json</code>（<code class="font-mono text-xs text-techBlue">extends</code> / <code class="font-mono text-xs text-techBlue">paths</code>）、<code class="font-mono text-xs text-techBlue">exports</code> 子路径与内联 Source Map；支持原子化外部缓存与 <code class="font-mono text-xs text-techBlue">inspect/check --json</code>。',
+          'features.c4.title': '零 Node 依赖的内置包管理器',
+          'features.c4.desc': '通过 <code class="font-mono text-xs text-techOrange">vjsx install / repair / ls / remove</code> 直接安装 npm 包并生成 <code class="font-mono text-xs text-techOrange">package-lock.json</code> v3；安装前自动静态预检依赖图，提前拦截不支持的原生插件。',
+          'features.c5.title': '字节码编译与单文件原生分发',
+          'features.c5.desc': '支持单文件字节码 <code class="font-mono text-xs text-techBlue">.qbc</code>、自包含项目包 <code class="font-mono text-xs text-techBlue">.vjsx</code>（带 ABI 与 SHA-256 校验），以及 <code class="font-mono text-xs text-techBlue">vjsx build</code> 一键产出单文件原生可执行程序，运行时不再读取源码。',
+          'features.c6.title': '原生异步网络、加密与数据库',
+          'features.c6.desc': '线程隔离的原生 <code class="font-mono text-xs text-techOrange">fetch</code> 与 OpenSSL <code class="font-mono text-xs text-techOrange">WebSocket</code>、Web Crypto + <code class="font-mono text-xs text-techOrange">node:crypto</code> (Ed25519/ECDSA)、<code class="font-mono text-xs text-techOrange">node:fs</code> / <code class="font-mono text-xs text-techOrange">fs.watch</code>、以及 <code class="font-mono text-xs text-techOrange">node:sqlite</code> / <code class="font-mono text-xs text-techOrange">mysql</code>。',
+          'eco.eyebrow': '已跑通生态库',
+          'eco.title': '真实 npm 生态实战验证',
+          'eco.desc': 'vjsx 不做空泛的“完全兼容 Node”承诺，而是通过固定版本的集成夹具、CI 回归测试与真实示例，逐一验证核心场景下的第三方库可用性。',
+          'eco.filterAll': '全部 (6)',
+          'eco.filterCi': 'CI 持续门禁',
+          'eco.filterAi': 'AI & Agent',
+          'eco.filterImData': 'IM / 行情 / 解析',
+          'eco.badgeCi': 'CI 持续验证',
+          'eco.badgeCiDemo': 'CI 持续验证 + Demo',
+          'eco.badgeGateway': '本地网关 + 单文件验证',
+          'eco.badgeDemo': '实测示例 + 单文件打包',
+          'eco.badgeVerified': '实测场景验证',
+          'eco.badgeCrossPlatform': '全平台 CI 验证',
+          'eco.e1.desc': '在 Ubuntu CI 门禁中通过本地确定性服务持续跑通：模型列表获取、Chat Completions、OpenAI SSE 流式迭代，以及 Vercel AI SDK 的 generateText 与 streamText 流式生成（覆盖 zod 依赖链）。',
+          'eco.e2.desc': '完整跑通 JSONL（含 fsync 与尾部半行损坏修复）与 node:sqlite Checkpoint 崩溃恢复、进程强杀后同请求续跑、JS Tool Call 与 DeepSeek 流式对话示例。',
+          'eco.e3.title': 'Satori & 飞书适配器 (Lark)',
+          'eco.e3.desc': '基于原生 OpenSSL WebSocket (WS/WSS) 跑通飞书网关发现、长连接心跳、Protobuf 帧编解码、事件 ACK、回复与主动推送，并已通过 .vjsx 与单文件原生可执行程序实测。',
+          'eco.e4.title': 'Stock SDK 实时行情管道',
+          'eco.e4.desc': '支持 A 股实时行情查询（如 600519 贵州茅台）与指标计算管道，重点验证 GBK TextDecoder 解码、Intl 时区转换与原生 fetch，可直接构建为独立二进制 stock-app。',
+          'eco.e5.desc': '无需完整浏览器引擎，利用 LinkeDOM 解析复杂网页 HTML（如公众号文章），搭配 Defuddle 提取标题、正文与链接并转换为干净 Markdown，已列入持续回归计划。',
+          'eco.e6.title': 'TypeScript 运行时 & npm 包安装器',
+          'eco.e6.desc': '内嵌 gzip 压缩的 TypeScript 编译器负责 AST 扫描与实时转译；vjsx install 在 Linux、macOS 与 Windows MSVC CI 上持续验证 tar 校验解包、lockfile v3 与依赖图预检。',
+          'eco.policyNote': '<strong class="text-slate-900 dark:text-white font-semibold">务实兼容边界：</strong>上述验证仅对应已锁定版本与实测覆盖路径，不代表任意原生 C++ 插件（<code class="font-mono text-xs">.node</code> / N-API）或全部 Node API 均可直接运行。安装前可用 <code class="font-mono text-xs text-techBlue">vjsx check --json</code> 静态核验项目依赖图。',
+          'eco.policyLink': '阅读 Conformance 政策 →',
+          'arch.eyebrow': '架构与能力矩阵',
+          'arch.title': '清晰分层的执行链路与宿主契约',
+          'arch.desc': '工作线程只持有 V 原生数据，永不触碰 QuickJS 对象；所有宿主 I/O、异步唤醒与生命周期回收严格遵循单一所有权边界。',
+          'arch.s1.title': 'V 宿主应用',
+          'arch.s1.desc': 'ExtensionSession、SessionLane 与自定义 V 服务绑定',
+          'arch.s2.title': '桥接层 & HostPolicy',
+          'arch.s2.desc': '显式权限策略、内存/栈/Deadline 限制与异步完成队列',
+          'arch.s3.title': 'quickjs-ng 0.18 VM',
+          'arch.s3.desc': '字节码虚拟机、事件循环、动态 import() 与三大 Profile',
+          'arch.s4.title': '模块图与交付产物',
+          'arch.s4.desc': 'JS/TS 源码、.qbc 字节码、.vjsx 包与单文件可执行程序',
+          'matrix.title': 'Runtime Profiles 能力矩阵',
+          'matrix.colCap': '能力域',
+          'matrix.r1': 'ESM / CJS / TypeScript 模块图',
+          'matrix.r2': 'Buffer / URL / URLPattern / Events',
+          'matrix.r3': '原生 fetch & WebSocket (WS/WSS)',
+          'matrix.r4': 'node:fs / fs.watch / child_process / HTTP',
+          'matrix.r5': 'Web Crypto (SubtleCrypto)',
+          'matrix.r6': 'node:crypto (Ed25519) & node:zlib',
+          'matrix.r7': 'node:sqlite / sqlite / mysql 驱动',
+          'matrix.yes': '支持',
+          'matrix.subset': '子集',
+          'matrix.policy': '策略可控',
+          'matrix.off': '默认关闭',
+          'matrix.absent': '不暴露',
+          'matrix.trusted': '受信任策略',
+          'matrix.optin': '需显式开启',
+          'apis.title': '内置 Web & Node 核心接口速览',
+          'apis.g1': 'Web Crypto & 加密',
+          'apis.g2': 'Web 平台标准',
+          'apis.g3': 'Node 兼容模块与数据库',
+          'platforms.title': '官方 CI & 预编译支持平台',
+          'platforms.badge': '5 平台烟测',
+          'qs.eyebrow': '快速开始',
+          'qs.title': '几条命令即可运行、打包与嵌入',
+          'qs.desc': '以下均为仓库真实 CLI 命令与 V API，可直接复制验证。',
+          'qs.tInstall': '安装与构建',
+          'qs.tCli': '运行与包管理',
+          'qs.tBundle': '编译与单文件打包',
+          'qs.tEmbed': '嵌入 V 项目',
+          'footer.credit': '基于 V 语言与 quickjs-ng 0.18 构建',
+          'footer.embedding': '嵌入指南',
+          'footer.nodeCompat': 'Node 兼容矩阵',
+          'footer.support': '支持范围',
+        },
+        en: {
+          pageTitle: 'Vjsx — Run JS/TS Natively in V',
+          'nav.features': 'Features',
+          'nav.ecosystem': 'Verified Packages',
+          'nav.architecture': 'Architecture & Matrix',
+          'nav.quickstart': 'Quick Start',
+          'common.copy': 'Copy',
+          'common.copied': 'Copied!',
+          'common.copyFailed': 'Failed',
+          'hero.badge': 'v1.0.0 • quickjs-ng 0.18 • V Language JS/TS Runtime',
+          'hero.titleLine1': 'Run JS/TS Natively',
+          'hero.titleLine2': 'in V Language',
+          'hero.subtitle': 'Embeddable quickjs-ng 0.18 runtime & standalone toolchain for V. Ships with TS/ESM/CJS module graphs, three isolated runtime profiles, Node-free package management, single-binary builds, and verified support for OpenAI SDK, Vercel AI SDK, Pi Durable, Satori Lark, and Stock SDK.',
+          'hero.ctaStart': 'Get Started',
+          'hero.ctaEcosystem': 'Verified Packages',
+          'hero.stat1': '0.18 Engine Core',
+          'hero.stat3': 'Prebuilt Releases',
+          'hero.stat4': 'Built-in pkg & build',
+          'hero.tabEmbed': 'V Host Embed',
+          'hero.tabAi': 'AI SDK Stream',
+          'hero.tabNative': 'SQLite + Crypto',
+          'features.eyebrow': 'Capabilities',
+          'features.title': 'Engineered for safe embedding & lean delivery',
+          'features.desc': 'From deny-by-default capability policies and TypeScript module graphs to Node-free package installation and single-file native executables.',
+          'features.c1.title': 'Managed Runtime & Capability Policy',
+          'features.c1.desc': 'Use <code class="font-mono text-xs text-techBlue">RuntimeSession</code> and thread-safe <code class="font-mono text-xs text-techBlue">SessionLane</code> with memory/stack/GC caps, CPU deadlines, cross-thread <code class="font-mono text-xs text-techBlue">cancel()</code>, and deny-by-default <code class="font-mono text-xs text-techBlue">HostPolicy</code>.',
+          'features.c2.title': 'Three Layered Runtime Profiles',
+          'features.c2.desc': 'Choose <code class="font-mono text-xs text-techOrange">node</code>, <code class="font-mono text-xs text-techOrange">script</code>, or <code class="font-mono text-xs text-techOrange">browser</code> profiles and expose typed V host APIs cleanly via <code class="font-mono text-xs text-techOrange">ExtensionSession</code> and <code class="font-mono text-xs text-techOrange">install_host_api</code>.',
+          'features.c3.title': 'TS / ESM / CJS Module Graph & Cache',
+          'features.c3.desc': 'Built-in TypeScript AST dependency scan & transpilation with <code class="font-mono text-xs text-techBlue">tsconfig.json</code> (<code class="font-mono text-xs text-techBlue">extends</code>/<code class="font-mono text-xs text-techBlue">paths</code>), package <code class="font-mono text-xs text-techBlue">exports</code>, inline source maps, content-hashed cache, and <code class="font-mono text-xs text-techBlue">inspect/check --json</code>.',
+          'features.c4.title': 'Zero-Node Built-in Package Manager',
+          'features.c4.desc': 'Run <code class="font-mono text-xs text-techOrange">vjsx install / repair / ls / remove</code> to fetch npm packages and write <code class="font-mono text-xs text-techOrange">package-lock.json</code> v3, with static reachability compatibility checks before touching <code class="font-mono text-xs text-techOrange">node_modules</code>.',
+          'features.c5.title': 'Bytecode & Single-Binary Distribution',
+          'features.c5.desc': 'Compile standalone <code class="font-mono text-xs text-techBlue">.qbc</code> modules, portable <code class="font-mono text-xs text-techBlue">.vjsx</code> project bundles (with ABI & SHA-256 verification), or native single-file executables via <code class="font-mono text-xs text-techBlue">vjsx build</code>.',
+          'features.c6.title': 'Native Async Net, Crypto & Databases',
+          'features.c6.desc': 'Worker-isolated native <code class="font-mono text-xs text-techOrange">fetch</code> & OpenSSL <code class="font-mono text-xs text-techOrange">WebSocket</code>, Web Crypto + <code class="font-mono text-xs text-techOrange">node:crypto</code> (Ed25519/ECDSA), <code class="font-mono text-xs text-techOrange">node:fs</code> / <code class="font-mono text-xs text-techOrange">fs.watch</code>, plus <code class="font-mono text-xs text-techOrange">node:sqlite</code> / <code class="font-mono text-xs text-techOrange">mysql</code>.',
+          'eco.eyebrow': 'Verified Ecosystem',
+          'eco.title': 'Real npm Packages Proven on Vjsx',
+          'eco.desc': 'Rather than claiming blanket Node.js compatibility, vjsx verifies pinned versions of real-world packages via deterministic fixtures, CI gates, and runnable demos.',
+          'eco.filterAll': 'All (6)',
+          'eco.filterCi': 'CI Gated',
+          'eco.filterAi': 'AI & Agents',
+          'eco.filterImData': 'IM / Data / Parsing',
+          'eco.badgeCi': 'CI Verified',
+          'eco.badgeCiDemo': 'CI Verified + Demo',
+          'eco.badgeGateway': 'Local Gateway + Binary',
+          'eco.badgeDemo': 'Demo + Single Binary',
+          'eco.badgeVerified': 'Scenario Verified',
+          'eco.badgeCrossPlatform': 'Cross-Platform CI',
+          'eco.e1.desc': 'Continuously gated in Ubuntu CI against a deterministic mock server: model listing, Chat Completions, OpenAI SSE streaming, and Vercel AI SDK generateText/streamText (including the zod dependency chain).',
+          'eco.e2.desc': 'Verified JSONL (with fsync & partial-line repair) and node:sqlite checkpoint recovery after process kill, idempotent replay, JS tool calls, and a live DeepSeek streaming agent demo.',
+          'eco.e3.title': 'Satori & Feishu/Lark Adapter',
+          'eco.e3.desc': 'Runs Feishu gateway discovery, native OpenSSL WebSocket (WS/WSS) heartbeats, Protobuf frame encoding/decoding, event ACK, replies, and proactive sends — verified as both .vjsx bundle and native executable.',
+          'eco.e4.title': 'Stock SDK Market Data Pipeline',
+          'eco.e4.desc': 'Fetches live A-share quotes (e.g. 600519) and indicator pipelines, exercising GBK TextDecoder decoding, Intl timezone conversion, native fetch, and standalone stock-app binary packaging.',
+          'eco.e5.desc': 'Parses complex HTML articles (such as WeChat posts) with LinkeDOM and extracts clean Markdown titles, body content, and links via Defuddle without a browser rendering engine.',
+          'eco.e6.title': 'TypeScript Runtime & Package Installer',
+          'eco.e6.desc': 'Embedded gzip-compressed TypeScript handles AST scanning and transpilation; vjsx install is smoke-tested across Linux, macOS, and Windows MSVC CI with tar checksum validation and lockfile v3.',
+          'eco.policyNote': '<strong class="text-slate-900 dark:text-white font-semibold">Honest Compatibility Boundary:</strong> Verified badges cover pinned versions and exercised behaviors only. Native C++ addons (<code class="font-mono text-xs">.node</code> / N-API) are rejected; use <code class="font-mono text-xs text-techBlue">vjsx check --json</code> to audit any project graph statically.',
+          'eco.policyLink': 'Read Conformance Policy →',
+          'arch.eyebrow': 'Architecture & Matrix',
+          'arch.title': 'Layered execution flow & host contract',
+          'arch.desc': 'Background workers only own V data and never touch QuickJS values. Async wakeups, cancellations, and resource teardown obey strict single-owner lifecycle rules.',
+          'arch.s1.title': 'V Host Application',
+          'arch.s1.desc': 'ExtensionSession, SessionLane & custom V service bindings',
+          'arch.s2.title': 'Bridge & HostPolicy',
+          'arch.s2.desc': 'Explicit permissions, memory/stack/deadline limits & async queues',
+          'arch.s3.title': 'quickjs-ng 0.18 VM',
+          'arch.s3.desc': 'Bytecode VM, event loop, async dynamic import() & 3 profiles',
+          'arch.s4.title': 'Graphs & Artifacts',
+          'arch.s4.desc': 'JS/TS modules, .qbc bytecode, .vjsx bundles & native binaries',
+          'matrix.title': 'Runtime Profiles Capability Matrix',
+          'matrix.colCap': 'Capability',
+          'matrix.r1': 'ESM / CJS / TypeScript module graph',
+          'matrix.r2': 'Buffer / URL / URLPattern / Events',
+          'matrix.r3': 'Native fetch & WebSocket (WS/WSS)',
+          'matrix.r4': 'node:fs / fs.watch / child_process / HTTP',
+          'matrix.r5': 'Web Crypto (SubtleCrypto)',
+          'matrix.r6': 'node:crypto (Ed25519) & node:zlib',
+          'matrix.r7': 'node:sqlite / sqlite / mysql drivers',
+          'matrix.yes': 'Supported',
+          'matrix.subset': 'Subset',
+          'matrix.policy': 'Policy-gated',
+          'matrix.off': 'Off by default',
+          'matrix.absent': 'Absent',
+          'matrix.trusted': 'Trusted policy',
+          'matrix.optin': 'Opt-in',
+          'apis.title': 'Built-in Web & Node API Surface',
+          'apis.g1': 'Web Crypto & Cryptography',
+          'apis.g2': 'Web Platform Standards',
+          'apis.g3': 'Node Compat & Databases',
+          'platforms.title': 'Official CI & Release Targets',
+          'platforms.badge': '5 Targets Smoke-Tested',
+          'qs.eyebrow': 'Quick Start',
+          'qs.title': 'Run, bundle, and embed in seconds',
+          'qs.desc': 'Every snippet below reflects the actual CLI commands and V APIs in the repository.',
+          'qs.tInstall': 'Install & Build',
+          'qs.tCli': 'Run & Packages',
+          'qs.tBundle': 'Compile & Single Binary',
+          'qs.tEmbed': 'Embed in V',
+          'footer.credit': 'Built with V & quickjs-ng 0.18',
+          'footer.embedding': 'Embedding Guide',
+          'footer.nodeCompat': 'Node Compatibility',
+          'footer.support': 'Support Matrix',
+        },
+      };
+
+      const root = document.documentElement;
+      const langToggle = document.getElementById('langToggle');
+      const themeToggle = document.getElementById('themeToggle');
+      let currentLang = 'zh';
+
+      function applyLanguage(lang) {
+        currentLang = lang === 'en' ? 'en' : 'zh';
+        const dict = i18n[currentLang];
+        root.setAttribute('lang', currentLang === 'zh' ? 'zh-CN' : 'en');
+        document.title = dict.pageTitle;
+
+        document.querySelectorAll('[data-i18n]').forEach(function (el) {
+          const key = el.getAttribute('data-i18n');
+          if (dict[key] !== undefined) {
+            el.textContent = dict[key];
+          }
+        });
+
+        document.querySelectorAll('[data-i18n-html]').forEach(function (el) {
+          const key = el.getAttribute('data-i18n-html');
+          if (dict[key] !== undefined) {
+            el.innerHTML = dict[key];
+          }
+        });
+
+        if (langToggle) {
+          langToggle.textContent = currentLang === 'zh' ? 'EN' : '中文';
+        }
+        try {
+          localStorage.setItem('vjsx-lang', currentLang);
+        } catch (e) {}
+      }
+
+      try {
+        const savedLang = localStorage.getItem('vjsx-lang');
+        if (savedLang === 'en' || savedLang === 'zh') {
+          currentLang = savedLang;
+        }
+      } catch (e) {}
+      applyLanguage(currentLang);
+
+      if (langToggle) {
+        langToggle.addEventListener('click', function () {
+          applyLanguage(currentLang === 'zh' ? 'en' : 'zh');
+        });
+      }
+
+      // Theme toggle (defaults to dark mode)
+      try {
+        const savedTheme = localStorage.getItem('vjsx-theme');
+        if (savedTheme === 'light') {
+          root.classList.remove('dark');
+        } else if (savedTheme === 'dark') {
+          root.classList.add('dark');
+        }
+      } catch (e) {}
+
+      if (themeToggle) {
+        themeToggle.addEventListener('click', function () {
+          const isDark = root.classList.toggle('dark');
+          try {
+            localStorage.setItem('vjsx-theme', isDark ? 'dark' : 'light');
+          } catch (e) {}
+        });
+      }
+
+      // Reusable tab switcher
+      function initTabs(buttonSelector, panelSelector, dataTabAttr, dataPanelAttr) {
+        const buttons = document.querySelectorAll(buttonSelector);
+        const panels = document.querySelectorAll(panelSelector);
+
+        buttons.forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const target = btn.getAttribute(dataTabAttr);
+
+            buttons.forEach(function (b) {
+              b.classList.remove('bg-navy-800', 'text-techBlue', 'border-techBlue/40');
+              b.classList.add('text-slate-400', 'border-transparent');
+              b.setAttribute('aria-selected', 'false');
+            });
+
+            btn.classList.add('bg-navy-800', 'text-techBlue', 'border-techBlue/40');
+            btn.classList.remove('text-slate-400', 'border-transparent');
+            btn.setAttribute('aria-selected', 'true');
+
+            panels.forEach(function (panel) {
+              if (panel.getAttribute(dataPanelAttr) === target) {
+                panel.classList.add('active');
+              } else {
+                panel.classList.remove('active');
+              }
+            });
+          });
+        });
+      }
+
+      initTabs('.hero-tab', '.hero-code-panel', 'data-hero-tab', 'data-hero-panel');
+      initTabs('.qs-tab', '.qs-code-panel', 'data-qs-tab', 'data-qs-panel');
+
+      // Ecosystem category filter
+      const ecoButtons = document.querySelectorAll('.eco-filter-btn');
+      const ecoCards = document.querySelectorAll('.eco-card');
+      ecoButtons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const filter = btn.getAttribute('data-eco-filter');
+          ecoButtons.forEach(function (b) {
+            b.classList.remove('border-techBlue', 'bg-techBlue', 'text-white');
+            b.classList.add('border-slate-300', 'dark:border-navy-700', 'bg-white', 'dark:bg-navy-800', 'text-slate-600', 'dark:text-slate-300');
+          });
+          btn.classList.add('border-techBlue', 'bg-techBlue', 'text-white');
+          btn.classList.remove('border-slate-300', 'dark:border-navy-700', 'bg-white', 'dark:bg-navy-800', 'text-slate-600', 'dark:text-slate-300');
+
+          ecoCards.forEach(function (card) {
+            const tags = (card.getAttribute('data-eco-tags') || '').split(/\s+/);
+            if (filter === 'all' || tags.includes(filter)) {
+              card.classList.remove('hidden');
+            } else {
+              card.classList.add('hidden');
+            }
+          });
+        });
+      });
+
+      // Safe copy-to-clipboard
+      function initCopyButton(btnId, activePanelSelector) {
+        const btn = document.getElementById(btnId);
+        if (!btn) return;
+        const label = btn.querySelector('.copy-label');
+
+        btn.addEventListener('click', function () {
+          const activePanel = document.querySelector(activePanelSelector);
+          if (!activePanel) return;
+
+          const text = activePanel.innerText.replace(/^\$\s*/gm, '');
+          const setFeedback = function (key) {
+            if (!label) return;
+            label.textContent = i18n[currentLang][key];
+            setTimeout(function () {
+              label.textContent = i18n[currentLang]['common.copy'];
+            }, 1500);
+          };
+
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(function () {
+              setFeedback('common.copied');
+            }).catch(function () {
+              fallbackCopy(text, setFeedback);
+            });
+          } else {
+            fallbackCopy(text, setFeedback);
+          }
+        });
+      }
+
+      function fallbackCopy(text, setFeedback) {
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        try {
+          document.execCommand('copy');
+          setFeedback('common.copied');
+        } catch (err) {
+          setFeedback('common.copyFailed');
+        } finally {
+          document.body.removeChild(textarea);
+        }
+      }
+
+      initCopyButton('copyHeroBtn', '.hero-code-panel.active');
+      initCopyButton('copyQsBtn', '.qs-code-panel.active');
+    })();
+  </script>
+</body>
+</html>

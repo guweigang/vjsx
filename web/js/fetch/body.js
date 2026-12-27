@@ -97,6 +97,14 @@ export class Body {
   }
 
   formData() {
+    const type = this.headers?.get("content-type")?.split(";")[0].trim().toLowerCase();
+    if (this.#body.form === void 0 && type === "application/x-www-form-urlencoded") {
+      return this.text().then((text) => {
+        const form = new FormData();
+        for (const [name, value] of new URLSearchParams(text)) form.append(name, value);
+        return form;
+      });
+    }
     this.#checkUpdateBody();
     if (this.#body.form !== void 0) {
       return Promise.resolve(this.#body.form);

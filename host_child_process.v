@@ -690,6 +690,7 @@ fn child_process_schedule_live(ctx &Context, child Value, mut proc os.Process, r
 		timeout.free()
 		mut process_ref := proc
 		mut child_ref := child
+		process_ref.wait()
 		child_process_poll_live(ctx, mut child_ref, mut process_ref, redirect_stdio)
 		return
 	}
@@ -698,9 +699,10 @@ fn child_process_schedule_live(ctx &Context, child Value, mut proc os.Process, r
 		mut target := child_ref
 		mut process_ref := proc
 		child_process_poll_live(ctx, mut target, mut process_ref, redirect_stdio)
+		target.free()
 		return ctx.js_undefined()
 	})
-	call_result := ctx.call(timeout, runner, 10) or { ctx.js_undefined() }
+	call_result := ctx.call(timeout, runner, 2) or { ctx.js_undefined() }
 	call_result.free()
 	runner.free()
 	timeout.free()
@@ -713,7 +715,6 @@ fn child_process_poll_live(ctx &Context, mut child Value, mut proc os.Process, r
 		return
 	}
 	done_value.free()
-	mut saw_output := false
 	if redirect_stdio {
 		stdout_stream := child.get('stdout')
 		stderr_stream := child.get('stderr')
@@ -723,7 +724,6 @@ fn child_process_poll_live(ctx &Context, mut child Value, mut proc os.Process, r
 				break
 			}
 			child_process_emit_stream_data(ctx, stdout_stream, chunk)
-			saw_output = true
 		}
 		for proc.is_pending(.stderr) {
 			chunk := proc.stderr_read()
@@ -731,7 +731,6 @@ fn child_process_poll_live(ctx &Context, mut child Value, mut proc os.Process, r
 				break
 			}
 			child_process_emit_stream_data(ctx, stderr_stream, chunk)
-			saw_output = true
 		}
 		stdout_stream.free()
 		stderr_stream.free()
@@ -777,55 +776,7 @@ fn child_process_poll_live(ctx &Context, mut child Value, mut proc os.Process, r
 		proc.close()
 		return
 	}
-	idle_polls_value := child.get('_vjsxIdlePolls')
-	mut idle_polls := idle_polls_value.to_int()
-	idle_polls_value.free()
-	if saw_output {
-		idle_polls = 0
-	} else {
-		idle_polls++
-	}
-	child.set('_vjsxIdlePolls', idle_polls)
-	if idle_polls >= 5 {
-		proc.wait()
-		if redirect_stdio {
-			stdout_stream := child.get('stdout')
-			stderr_stream := child.get('stderr')
-			for proc.is_pending(.stdout) {
-				chunk := proc.stdout_read()
-				if chunk == '' {
-					break
-				}
-				child_process_emit_stream_data(ctx, stdout_stream, chunk)
-			}
-			for proc.is_pending(.stderr) {
-				chunk := proc.stderr_read()
-				if chunk == '' {
-					break
-				}
-				child_process_emit_stream_data(ctx, stderr_stream, chunk)
-			}
-			child_process_emit(ctx, stdout_stream, 'end', []Value{})
-			child_process_emit(ctx, stderr_stream, 'end', []Value{})
-			child_process_finish_piped_stream(ctx, stdout_stream)
-			child_process_finish_piped_stream(ctx, stderr_stream)
-			child_process_emit(ctx, stdout_stream, 'close', []Value{})
-			child_process_emit(ctx, stderr_stream, 'close', []Value{})
-			stdout_stream.free()
-			stderr_stream.free()
-		}
-		child.set('_vjsxLiveDone', true)
-		child.set('exitCode', ctx.js_int(proc.code))
-		child.set('signalCode', ctx.js_null())
-		code_value := child.get('exitCode')
-		final_signal_value := child.get('signalCode')
-		child_process_emit(ctx, child, 'exit', [code_value, final_signal_value])
-		child_process_emit(ctx, child, 'close', [code_value, final_signal_value])
-		code_value.free()
-		final_signal_value.free()
-		proc.close()
-		return
-	}
+	// A quiet child may be waiting for input from a JavaScript timer.
 	if proc.is_alive() {
 		child_process_schedule_live(ctx, child, mut proc, redirect_stdio)
 		return
@@ -1195,7 +1146,6 @@ fn child_process_spawn_live(ctx &Context, command string, args []string, options
 	child_ref := child.dup_value()
 	child.set('pid', ctx.js_int(proc.pid))
 	child.set('_vjsxLiveDone', false)
-	child.set('_vjsxIdlePolls', 0)
 	child.set('_vjsxEncoding', options.encoding)
 	child.set('_vjsxSpawnError', ctx.js_null())
 	stdin_stream := child.get('stdin')

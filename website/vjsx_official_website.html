@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="en" class="dark scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vjsx — Run JS/TS in V</title>
+  <meta name="description" content="V bindings to quickjs-ng JavaScript engine. Run JS/TS natively in V with ESM/Node compatibility, HTTP/WebSocket, Web Crypto, SQLite, and single-binary embedding." />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          colors: {
+            navy: {
+              950: '#0F172A',
+              900: '#131D33',
+              800: '#1E293B',
+              700: '#334155',
+            },
+            techBlue: '#0099FF',
+            techCyan: '#00C8FF',
+            techOrange: '#FF8C00',
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    /* Subtle geometric grid overlay matching @vjsx_tech_minimal */
+    .bg-grid-dark {
+      background-image:
+        linear-gradient(to right, rgba(51, 65, 85, 0.25) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(51, 65, 85, 0.25) 1px, transparent 1px);
+      background-size: 40px 40px;
+    }
+    .bg-grid-light {
+      background-image:
+        linear-gradient(to right, rgba(15, 23, 42, 0.05) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(15, 23, 42, 0.05) 1px, transparent 1px);
+      background-size: 40px 40px;
+    }
+    .hero-glow {
+      background:
+        radial-gradient(600px circle at 15% 20%, rgba(0, 153, 255, 0.14), transparent 60%),
+        radial-gradient(500px circle at 85% 25%, rgba(255, 140, 0, 0.11), transparent 60%);
+    }
+
+    /* Strict full-width tab panel rules to prevent layout shifts or blank space */
+    .hero-code-panel,
+    .qs-code-panel {
+      display: none;
+      width: 100%;
+    }
+    .hero-code-panel.active,
+    .qs-code-panel.active {
+      display: block;
+      width: 100%;
+    }
+
+    /* Custom subtle scrollbar for code blocks */
+    .code-scroll::-webkit-scrollbar {
+      height: 6px;
+      width: 6px;
+    }
+    .code-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .code-scroll::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.35);
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="font-sans antialiased bg-white text-slate-900 dark:bg-navy-950 dark:text-[#F8FAFC] transition-colors duration-200 selection:bg-techBlue/30 selection:text-white overflow-x-hidden">
+
+  <!-- Background Decorations -->
+  <div class="fixed inset-0 pointer-events-none bg-grid-light dark:bg-grid-dark -z-10"></div>
+  <div class="fixed inset-0 pointer-events-none hero-glow -z-10"></div>
+
+  <!-- 1. Navbar -->
+  <header class="sticky top-0 z-50 border-b border-slate-200/80 dark:border-navy-700/80 bg-white/85 dark:bg-navy-950/85 backdrop-blur-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <!-- Brand Logo (Inline Geometric SVG: Blue V + Orange Curly Brace) -->
+      <a href="#" class="flex items-center gap-2.5 group focus:outline-none">
+        <svg width="34" height="30" viewBox="0 0 120 105" fill="none" xmlns="http://www.w3.org/2000/svg" class="shrink-0 transition-transform duration-200 group-hover:scale-105" aria-hidden="true">
+          <defs>
+            <linearGradient id="vjsxBlueNav" x1="0" y1="0" x2="55" y2="95" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#00C8FF" />
+              <stop offset="100%" stop-color="#0077FF" />
+            </linearGradient>
+            <linearGradient id="vjsxOrangeNav" x1="115" y1="0" x2="45" y2="100" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#FFB000" />
+              <stop offset="100%" stop-color="#FF8C00" />
+            </linearGradient>
+          </defs>
+          <!-- Left stroke: geometric V in Tech Blue -->
+          <path d="M4 10H38L52 36L40 48L28 24H20L48 76L62 50L70 62L48 100L4 10Z" fill="url(#vjsxBlueNav)" />
+          <!-- Right stroke: sleek code curly brace '{' fusion in Vibrant Orange -->
+          <path d="M58 55L82 10H116L98 43C95 49 97 53 103 55C96 58 91 63 87 71L74 96C70 102 64 104 56 104H46L54 89H59C62 89 65 87 67 83L78 63C80 59 83 56 87 54C83 52 82 48 84 43L94 24H86L68 57L58 55Z" fill="url(#vjsxOrangeNav)" />
+        </svg>
+        <span class="text-xl font-extrabold tracking-tight leading-none">
+          <span class="text-navy-950 dark:text-techBlue">V</span><span class="text-techOrange">jsx</span>
+        </span>
+      </a>
+
+      <!-- Anchor Links -->
+      <nav class="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600 dark:text-slate-300">
+        <a href="#features" class="hover:text-techBlue dark:hover:text-white transition-colors">Features</a>
+        <a href="#architecture" class="hover:text-techBlue dark:hover:text-white transition-colors">Architecture</a>
+        <a href="#quickstart" class="hover:text-techBlue dark:hover:text-white transition-colors">Quick Start</a>
+        <a href="https://github.com/guweigang/vjsx" target="_blank" rel="noopener noreferrer" class="hover:text-techBlue dark:hover:text-white transition-colors">GitHub</a>
+      </nav>
+
+      <!-- Actions -->
+      <div class="flex items-center gap-2.5">
+        <button id="themeToggle" type="button" aria-label="Toggle color theme"
+          class="p-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-800 text-slate-600 dark:text-slate-300 hover:border-techBlue dark:hover:border-techBlue hover:text-techBlue transition-colors">
+          <!-- Sun icon (dark mode) -->
+          <svg class="w-4 h-4 hidden dark:block" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"></path>
+          </svg>
+          <!-- Moon icon (light mode) -->
+          <svg class="w-4 h-4 block dark:hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+
+        <a href="https://github.com/guweigang/vjsx" target="_blank" rel="noopener noreferrer"
+          class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-semibold border border-slate-300 dark:border-navy-700 bg-slate-900 text-white dark:bg-navy-800 dark:text-white hover:bg-techBlue dark:hover:bg-techBlue hover:border-techBlue transition-colors">
+          <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2z" />
+          </svg>
+          <span class="hidden sm:inline">GitHub</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- 2. Hero Section -->
+    <section class="pt-16 pb-20 lg:pt-24 lg:pb-28">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+          <!-- Left Copy -->
+          <div class="lg:col-span-6 space-y-6">
+            <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold tracking-wide border border-techBlue/30 bg-techBlue/10 text-techBlue">
+              <span class="w-2 h-2 rounded-full bg-techOrange"></span>
+              quickjs-ng 0.18 &bull; V Language Runtime
+            </div>
+
+            <h1 class="text-4xl sm:text-5xl lg:text-[3.4rem] font-extrabold tracking-tight leading-[1.1] text-slate-900 dark:text-white">
+              Run JS/TS Natively
+              <span class="block text-transparent bg-clip-text bg-gradient-to-r from-techBlue to-techCyan">in V</span>
+            </h1>
+
+            <p class="text-base sm:text-lg text-slate-600 dark:text-slate-400 leading-relaxed max-w-xl">
+              V bindings to quickjs-ng JavaScript engine. Run JS/TS in V with full ESM &amp; Node compatibility, Web Standards, SQLite, and zero-redundancy single-binary embedding.
+            </p>
+
+            <div class="flex flex-wrap items-center gap-3.5 pt-2">
+              <a href="#quickstart"
+                class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-techBlue text-white font-semibold text-sm shadow-lg shadow-techBlue/25 hover:bg-[#0088e6] transition-all">
+                Get Started
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6"></path>
+                </svg>
+              </a>
+              <a href="https://github.com/guweigang/vjsx" target="_blank" rel="noopener noreferrer"
+                class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg border border-slate-300 dark:border-navy-700 bg-white dark:bg-navy-800 text-slate-800 dark:text-white font-semibold text-sm hover:border-techOrange hover:text-techOrange transition-colors">
+                View on GitHub
+              </a>
+            </div>
+          </div>
+
+          <!-- Right Interactive Code Showcase Card -->
+          <div class="lg:col-span-6 w-full min-w-0">
+            <div class="rounded-xl border border-slate-200 dark:border-navy-700 bg-navy-950 shadow-2xl overflow-hidden w-full">
+              <!-- Card Header -->
+              <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-navy-900 border-b border-navy-700">
+                <div class="flex items-center gap-1.5">
+                  <span class="w-2.5 h-2.5 rounded-full bg-red-500/80"></span>
+                  <span class="w-2.5 h-2.5 rounded-full bg-amber-400/80"></span>
+                  <span class="w-2.5 h-2.5 rounded-full bg-emerald-400/80"></span>
+                </div>
+
+                <!-- Hero Tabs -->
+                <div class="flex items-center gap-1 text-xs font-mono" role="tablist">
+                  <button type="button" data-hero-tab="v-host"
+                    class="hero-tab px-2.5 py-1 rounded-md bg-navy-800 text-techBlue border border-techBlue/40 font-medium transition-colors"
+                    role="tab" aria-selected="true">
+                    V Host API
+                  </button>
+                  <button type="button" data-hero-tab="js-ts"
+                    class="hero-tab px-2.5 py-1 rounded-md text-slate-400 hover:text-white border border-transparent transition-colors"
+                    role="tab" aria-selected="false">
+                    JS/TS
+                  </button>
+                </div>
+
+                <!-- Copy Button -->
+                <button id="copyHeroBtn" type="button"
+                  class="px-2.5 py-1 rounded text-[11px] font-mono text-slate-300 hover:text-white hover:bg-navy-800 transition-colors flex items-center gap-1">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                  </svg>
+                  <span class="copy-label">Copy</span>
+                </button>
+              </div>
+
+              <!-- Single Full-Width Container for Tab Panels -->
+              <div class="w-full p-5 font-mono text-[13px] leading-relaxed text-slate-200 overflow-x-auto code-scroll min-h-[265px]">
+                <pre data-hero-panel="v-host" class="hero-code-panel active"><code><span class="text-techBlue">import</span> vjsx
+
+<span class="text-techBlue">fn</span> <span class="text-techOrange">main</span>() {
+    <span class="text-slate-500">// Initialize quickjs-ng runtime and context</span>
+    rt := vjsx.<span class="text-techOrange">new_runtime</span>()
+    ctx := rt.<span class="text-techOrange">new_context</span>()
+    <span class="text-techBlue">defer</span> {
+        ctx.<span class="text-techOrange">free</span>()
+        rt.<span class="text-techOrange">free</span>()
+    }
+
+    <span class="text-slate-500">// Bind a native V callback into JS global scope</span>
+    ctx.<span class="text-techOrange">set_global_fn</span>(<span class="text-emerald-400">'hostGreet'</span>, <span class="text-techBlue">fn</span> (name <span class="text-techBlue">string</span>) <span class="text-techBlue">string</span> {
+        <span class="text-techBlue">return</span> <span class="text-emerald-400">'Hello from V, '</span> + name + <span class="text-emerald-400">'!'</span>
+    })
+
+    result := ctx.<span class="text-techOrange">eval</span>(<span class="text-emerald-400">'hostGreet("Vjsx")'</span>) <span class="text-techBlue">or</span> { <span class="text-techBlue">panic</span>(err) }
+    <span class="text-techOrange">println</span>(result.<span class="text-techOrange">str</span>())
+}</code></pre>
+
+                <pre data-hero-panel="js-ts" class="hero-code-panel"><code><span class="text-techBlue">import</span> { DatabaseSync } <span class="text-techBlue">from</span> <span class="text-emerald-400">'node:sqlite'</span>
+<span class="text-techBlue">import</span> { randomUUID } <span class="text-techBlue">from</span> <span class="text-emerald-400">'node:crypto'</span>
+
+<span class="text-slate-500">// Native SQLite + Web Crypto inside quickjs-ng</span>
+<span class="text-techBlue">const</span> db = <span class="text-techBlue">new</span> <span class="text-techOrange">DatabaseSync</span>(<span class="text-emerald-400">':memory:'</span>)
+db.<span class="text-techOrange">exec</span>(<span class="text-emerald-400">'CREATE TABLE runs (id TEXT, status TEXT)'</span>)
+
+<span class="text-techBlue">const</span> id = <span class="text-techOrange">randomUUID</span>()
+db.<span class="text-techOrange">prepare</span>(<span class="text-emerald-400">'INSERT INTO runs VALUES (?, ?)'</span>).<span class="text-techOrange">run</span>(id, <span class="text-emerald-400">'ok'</span>)
+
+<span class="text-techBlue">export default</span> {
+  <span class="text-techBlue">async</span> <span class="text-techOrange">fetch</span>(req: Request): Promise&lt;Response&gt; {
+    <span class="text-techBlue">return</span> Response.<span class="text-techOrange">json</span>({ id, engine: <span class="text-emerald-400">'quickjs-ng 0.18'</span> })
+  }
+}</code></pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Features Grid (6 Cards) -->
+    <section id="features" class="py-20 border-t border-slate-200 dark:border-navy-700/70">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="max-w-2xl mb-14">
+          <p class="text-xs font-bold uppercase tracking-widest text-techBlue mb-2">Features</p>
+          <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+            Built for speed, safety &amp; simplicity
+          </h2>
+          <p class="mt-3 text-slate-600 dark:text-slate-400">
+            Embed modern JavaScript and TypeScript directly inside native V binaries with minimal overhead.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <!-- Card 1 -->
+          <div class="p-6 rounded-xl border border-slate-200 dark:border-navy-700 bg-slate-50/60 dark:bg-navy-800/80 hover:border-techBlue dark:hover:border-techBlue transition-colors">
+            <div class="w-10 h-10 rounded-lg bg-techBlue/10 text-techBlue flex items-center justify-center mb-4">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+            </div>
+            <h3 class="text-lg font-bold text-slate-900 dark:text-white mb-2">quickjs-ng 0.18 Runtime APIs</h3>
+            <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+              Modern ES2024+ engine bindings with isolated contexts, memory limits, interrupt handlers, and native V host callbacks.
+            </p>
+          </div>
+
+          <!-- Card 2 -->
+          <div class="p-6 rounded-xl border border-slate-200 dark:border-navy-700 bg-slate-50/60 dark:bg-navy-800/80 hover:border-techOrange dark:hover:border-techOrange transition-colors">
+            <div class="w-10 h-10 rounded-lg bg-techOrange/10 text-techOrange flex items-center justify-center mb-4">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4"/></svg>
+            </div>
+            <h3 class="text-lg font-bold text-slate-900 dark:text-white mb-2">Module System &amp; Bytecode Cache</h3>
+            <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+              Full ESM loader with dynamic imports, compiled QuickJS bytecode caching, and instant cold-start execution.
+            </p>
+          </div>
+
+          <!-- Card 3 -->
+          <div class="p-6 rounded-xl border border-slate-200 dark:border-navy-700 bg-slate-50/60 dark:bg-navy-800/80 hover:border-techBlue dark:hover:border-techBlue transition-colors">
+            <div class="w-10 h-10 rounded-lg bg-techBlue/10 text-techBlue flex items-center justify-center mb-4">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9"/></svg>
+            </div>
+            <h3 class="text-lg font-bold text-slate-900 dark:text-white mb-2">Node/Web Compatibility</h3>
+            <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+              Built-in <code class="font-mono text-xs text-techBlue">fetch</code>, <code class="font-mono text-xs text-techBlue">WebSocket</code>, Web Crypto, <code class="font-mono text-xs text-techBlue">node:fs</code>, and <code class="font-mono text-xs text-techBlue">node:sqlite</code> out of the box.
+            </p>
+          </div>
+
+          <!-- Card 4 -->
+          <div class="p-6 rounded-xl border border-slate-200 dark:border-navy-700 bg-slate-50/60 dark:bg-navy-800/80 hover:border-techOrange dark:hover:border-techOrange transition-colors">
+            <div class="w-10 h-10 rounded-lg bg-techOrange/10 text-techOrange flex items-center justify-center mb-4">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+            </div>
+            <h3 class="text-lg font-bold text-slate-900 dark:text-white mb-2">TypeScript Execution</h3>
+            <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+              Run <code class="font-mono text-xs text-techOrange">.ts</code> entry files directly with streamlined transpilation and clean runtime diagnostics.
+            </p>
+          </div>
+
+          <!-- Card 5 -->
+          <div class="p-6 rounded-xl border border-slate-200 dark:border-navy-700 bg-slate-50/60 dark:bg-navy-800/80 hover:border-techBlue dark:hover:border-techBlue transition-colors">
+            <div class="w-10 h-10 rounded-lg bg-techBlue/10 text-techBlue flex items-center justify-center mb-4">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+            </div>
+            <h3 class="text-lg font-bold text-slate-900 dark:text-white mb-2">Durable Agents &amp; Sessions</h3>
+            <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+              Managed runtime sessions with capability policy enforcement and JSONL/SQLite state recovery for resilient workflows.
+            </p>
+          </div>
+
+          <!-- Card 6 -->
+          <div class="p-6 rounded-xl border border-slate-200 dark:border-navy-700 bg-slate-50/60 dark:bg-navy-800/80 hover:border-techOrange dark:hover:border-techOrange transition-colors">
+            <div class="w-10 h-10 rounded-lg bg-techOrange/10 text-techOrange flex items-center justify-center mb-4">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>
+            </div>
+            <h3 class="text-lg font-bold text-slate-900 dark:text-white mb-2">Zero-Redundancy Single Binary</h3>
+            <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+              Package your JS/TS application and compressed runtime assets into a single standalone native executable.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Architecture Flow -->
+    <section id="architecture" class="py-20 border-t border-slate-200 dark:border-navy-700/70 bg-slate-50/70 dark:bg-navy-900/40">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="text-center max-w-2xl mx-auto mb-14">
+          <p class="text-xs font-bold uppercase tracking-widest text-techOrange mb-2">Architecture</p>
+          <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+            Clean, layered execution flow
+          </h2>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-7 gap-4 items-stretch">
+          <div class="lg:col-span-1 p-5 rounded-xl border-2 border-techBlue/50 bg-white dark:bg-navy-800 flex flex-col justify-center text-center shadow-sm">
+            <span class="text-[11px] font-mono uppercase tracking-wider text-techBlue font-semibold mb-1">01</span>
+            <h3 class="font-bold text-slate-900 dark:text-white">V Host Application</h3>
+            <p class="mt-2 text-xs text-slate-500 dark:text-slate-400">Native V functions, HTTP/WS server &amp; OS resources</p>
+          </div>
+
+          <div class="flex items-center justify-center py-1 lg:py-0">
+            <svg class="w-6 h-6 text-techBlue rotate-90 lg:rotate-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
+            </svg>
+          </div>
+
+          <div class="lg:col-span-1 p-5 rounded-xl border-2 border-slate-300 dark:border-navy-600 bg-white dark:bg-navy-800 flex flex-col justify-center text-center shadow-sm">
+            <span class="text-[11px] font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400 font-semibold mb-1">02</span>
+            <h3 class="font-bold text-slate-900 dark:text-white">vjsx Bridge &amp; Capability Policy</h3>
+            <p class="mt-2 text-xs text-slate-500 dark:text-slate-400">ABI marshaling, sandboxing, memory &amp; interrupt limits</p>
+          </div>
+
+          <div class="flex items-center justify-center py-1 lg:py-0">
+            <svg class="w-6 h-6 text-techOrange rotate-90 lg:rotate-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
+            </svg>
+          </div>
+
+          <div class="lg:col-span-1 p-5 rounded-xl border-2 border-techOrange/60 bg-white dark:bg-navy-800 flex flex-col justify-center text-center shadow-sm">
+            <span class="text-[11px] font-mono uppercase tracking-wider text-techOrange font-semibold mb-1">03</span>
+            <h3 class="font-bold text-slate-900 dark:text-white">quickjs-ng Runtime</h3>
+            <p class="mt-2 text-xs text-slate-500 dark:text-slate-400">Fast bytecode VM, event loop &amp; Web/Node APIs</p>
+          </div>
+
+          <div class="flex items-center justify-center py-1 lg:py-0">
+            <svg class="w-6 h-6 text-techBlue rotate-90 lg:rotate-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
+            </svg>
+          </div>
+
+          <div class="lg:col-span-1 p-5 rounded-xl border-2 border-techBlue/50 bg-white dark:bg-navy-800 flex flex-col justify-center text-center shadow-sm">
+            <span class="text-[11px] font-mono uppercase tracking-wider text-techBlue font-semibold mb-1">04</span>
+            <h3 class="font-bold text-slate-900 dark:text-white">JS/TS &amp; Bytecode Modules</h3>
+            <p class="mt-2 text-xs text-slate-500 dark:text-slate-400">User scripts, ES modules &amp; cached .qjs artifacts</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Quick Start Section -->
+    <section id="quickstart" class="py-20 border-t border-slate-200 dark:border-navy-700/70">
+      <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="text-center mb-10">
+          <p class="text-xs font-bold uppercase tracking-widest text-techBlue mb-2">Quick Start</p>
+          <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+            Start building in seconds
+          </h2>
+        </div>
+
+        <div class="rounded-xl border border-slate-200 dark:border-navy-700 bg-navy-950 overflow-hidden shadow-xl w-full">
+          <!-- Tab Bar -->
+          <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-navy-900 border-b border-navy-700">
+            <div class="flex flex-wrap items-center gap-1.5 text-xs font-mono" role="tablist">
+              <button type="button" data-qs-tab="install"
+                class="qs-tab px-3 py-1.5 rounded-md bg-navy-800 text-techBlue border border-techBlue/40 font-medium transition-colors"
+                role="tab" aria-selected="true">
+                Install
+              </button>
+              <button type="button" data-qs-tab="eval"
+                class="qs-tab px-3 py-1.5 rounded-md text-slate-400 hover:text-white border border-transparent transition-colors"
+                role="tab" aria-selected="false">
+                Eval JS
+              </button>
+              <button type="button" data-qs-tab="cli"
+                class="qs-tab px-3 py-1.5 rounded-md text-slate-400 hover:text-white border border-transparent transition-colors"
+                role="tab" aria-selected="false">
+                CLI
+              </button>
+            </div>
+
+            <button id="copyQsBtn" type="button"
+              class="px-2.5 py-1.5 rounded-md text-xs font-mono text-slate-300 bg-navy-800 hover:bg-techBlue hover:text-white transition-colors flex items-center gap-1.5">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+              <span class="copy-label">Copy</span>
+            </button>
+          </div>
+
+          <!-- Single Full-Width Container for Quick Start Panels -->
+          <div class="w-full p-6 font-mono text-sm text-slate-200 overflow-x-auto code-scroll">
+            <pre data-qs-panel="install" class="qs-code-panel active"><code><span class="text-slate-500"># Install via the V package manager</span>
+<span class="text-techOrange">$</span> v install --git https://github.com/guweigang/vjsx</code></pre>
+
+            <pre data-qs-panel="eval" class="qs-code-panel"><code><span class="text-techBlue">import</span> vjsx
+
+<span class="text-techBlue">fn</span> <span class="text-techOrange">main</span>() {
+    rt := vjsx.<span class="text-techOrange">new_runtime</span>()
+    ctx := rt.<span class="text-techOrange">new_context</span>()
+    <span class="text-techBlue">defer</span> {
+        ctx.<span class="text-techOrange">free</span>()
+        rt.<span class="text-techOrange">free</span>()
+    }
+    val := ctx.<span class="text-techOrange">eval</span>(<span class="text-emerald-400">'1 + 2 * 3'</span>) <span class="text-techBlue">or</span> { <span class="text-techBlue">panic</span>(err) }
+    <span class="text-techOrange">println</span>(val.<span class="text-techOrange">str</span>()) <span class="text-slate-500">// 7</span>
+}</code></pre>
+
+            <pre data-qs-panel="cli" class="qs-code-panel"><code><span class="text-slate-500"># Run a JS/TS file</span>
+<span class="text-techOrange">$</span> vjsx run ./app.ts
+
+<span class="text-slate-500"># Compile to QuickJS bytecode</span>
+<span class="text-techOrange">$</span> vjsx compile ./app.js -o ./app.qjs
+
+<span class="text-slate-500"># Build a single standalone binary</span>
+<span class="text-techOrange">$</span> vjsx build ./app.ts -o ./my-app</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 6. Footer -->
+  <footer class="border-t border-slate-200 dark:border-navy-700/80 py-10 bg-white dark:bg-navy-950">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-center justify-between gap-6">
+      <div class="flex flex-wrap items-center justify-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+        <div class="flex items-center gap-2">
+          <svg width="24" height="21" viewBox="0 0 120 105" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <path d="M4 10H38L52 36L40 48L28 24H20L48 76L62 50L70 62L48 100L4 10Z" fill="#0099FF" />
+            <path d="M58 55L82 10H116L98 43C95 49 97 53 103 55C96 58 91 63 87 71L74 96C70 102 64 104 56 104H46L54 89H59C62 89 65 87 67 83L78 63C80 59 83 56 87 54C83 52 82 48 84 43L94 24H86L68 57L58 55Z" fill="#FF8C00" />
+          </svg>
+          <span class="font-extrabold text-sm tracking-tight">
+            <span class="text-navy-950 dark:text-techBlue">V</span><span class="text-techOrange">jsx</span>
+          </span>
+        </div>
+        <span class="text-slate-300 dark:text-navy-700">|</span>
+        <span>MIT License</span>
+        <span class="text-slate-300 dark:text-navy-700">|</span>
+        <span class="font-mono text-techBlue">@vjsx_tech_minimal</span>
+      </div>
+
+      <div class="flex items-center gap-6 text-xs font-medium text-slate-600 dark:text-slate-400">
+        <a href="https://github.com/guweigang/vjsx" target="_blank" rel="noopener noreferrer" class="hover:text-techBlue transition-colors">GitHub</a>
+        <a href="https://github.com/guweigang/vjsx/releases" target="_blank" rel="noopener noreferrer" class="hover:text-techBlue transition-colors">Releases</a>
+        <a href="https://github.com/guweigang/vjsx/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" class="hover:text-techBlue transition-colors">License</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Interactive Scripts -->
+  <script>
+    (function () {
+      // Theme toggle (defaults to dark mode)
+      const root = document.documentElement;
+      const themeToggle = document.getElementById('themeToggle');
+      try {
+        const savedTheme = localStorage.getItem('vjsx-theme');
+        if (savedTheme === 'light') {
+          root.classList.remove('dark');
+        } else if (savedTheme === 'dark') {
+          root.classList.add('dark');
+        }
+      } catch (e) {}
+
+      if (themeToggle) {
+        themeToggle.addEventListener('click', function () {
+          const isDark = root.classList.toggle('dark');
+          try {
+            localStorage.setItem('vjsx-theme', isDark ? 'dark' : 'light');
+          } catch (e) {}
+        });
+      }
+
+      // Reusable tab switcher
+      function initTabs(buttonSelector, panelSelector, dataTabAttr, dataPanelAttr) {
+        const buttons = document.querySelectorAll(buttonSelector);
+        const panels = document.querySelectorAll(panelSelector);
+
+        buttons.forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const target = btn.getAttribute(dataTabAttr);
+
+            buttons.forEach(function (b) {
+              b.classList.remove('bg-navy-800', 'text-techBlue', 'border-techBlue/40', 'font-medium');
+              b.classList.add('text-slate-400', 'border-transparent');
+              b.setAttribute('aria-selected', 'false');
+            });
+
+            btn.classList.add('bg-navy-800', 'text-techBlue', 'border-techBlue/40', 'font-medium');
+            btn.classList.remove('text-slate-400', 'border-transparent');
+            btn.setAttribute('aria-selected', 'true');
+
+            panels.forEach(function (panel) {
+              if (panel.getAttribute(dataPanelAttr) === target) {
+                panel.classList.add('active');
+              } else {
+                panel.classList.remove('active');
+              }
+            });
+          });
+        });
+      }
+
+      initTabs('.hero-tab', '.hero-code-panel', 'data-hero-tab', 'data-hero-panel');
+      initTabs('.qs-tab', '.qs-code-panel', 'data-qs-tab', 'data-qs-panel');
+
+      // Safe copy-to-clipboard using document.execCommand('copy')
+      function initCopyButton(btnId, activePanelSelector) {
+        const btn = document.getElementById(btnId);
+        if (!btn) return;
+        const label = btn.querySelector('.copy-label');
+
+        btn.addEventListener('click', function () {
+          const activePanel = document.querySelector(activePanelSelector);
+          if (!activePanel) return;
+
+          const text = activePanel.innerText.replace(/^\$\s*/gm, '');
+          const textarea = document.createElement('textarea');
+          textarea.value = text;
+          textarea.style.position = 'fixed';
+          textarea.style.opacity = '0';
+          document.body.appendChild(textarea);
+          textarea.select();
+
+          try {
+            document.execCommand('copy');
+            if (label) label.textContent = 'Copied!';
+            setTimeout(function () {
+              if (label) label.textContent = 'Copy';
+            }, 1500);
+          } catch (err) {
+            if (label) label.textContent = 'Failed';
+          } finally {
+            document.body.removeChild(textarea);
+          }
+        });
+      }
+
+      initCopyButton('copyHeroBtn', '.hero-code-panel.active');
+      initCopyButton('copyQsBtn', '.qs-code-panel.active');
+    })();
+  </script>
+</body>
+</html>

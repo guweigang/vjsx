@@ -41,10 +41,11 @@ mut:
 }
 
 struct Installer {
-	registry     string
-	root         string
-	install_root string
-	dev          bool
+	registry        string
+	download_helper string
+	root            string
+	install_root    string
+	dev             bool
 mut:
 	installed      map[string]bool
 	package_names  map[string]bool
@@ -64,12 +65,13 @@ fn install_packages(opts CliOptions) !string {
 		os.rmdir_all(staging_root) or {}
 	}
 	mut installer := Installer{
-		registry:      normalize_registry(opts.install_registry)!
-		root:          root
-		install_root:  staging_root
-		dev:           opts.install_dev
-		installed:     map[string]bool{}
-		package_names: map[string]bool{}
+		registry:        normalize_registry(opts.install_registry)!
+		download_helper: opts.download_helper
+		root:            root
+		install_root:    staging_root
+		dev:             opts.install_dev
+		installed:       map[string]bool{}
+		package_names:   map[string]bool{}
 	}
 	installer.workspaces = load_workspaces(installer.root)!
 	installer.lock = load_or_init_lockfile(installer.root, installer.dev)!
@@ -136,11 +138,12 @@ fn repair_packages(opts CliOptions) !string {
 		os.rmdir_all(staging_root) or {}
 	}
 	mut installer := Installer{
-		registry:      normalize_registry(opts.install_registry)!
-		root:          root
-		install_root:  staging_root
-		installed:     map[string]bool{}
-		package_names: map[string]bool{}
+		registry:        normalize_registry(opts.install_registry)!
+		download_helper: opts.download_helper
+		root:            root
+		install_root:    staging_root
+		installed:       map[string]bool{}
+		package_names:   map[string]bool{}
 	}
 	installer.workspaces = load_workspaces(root)!
 	installer.lock = load_or_init_lockfile(root, true)!
@@ -791,9 +794,41 @@ fn npm_curl_args(url string, body_path string, diagnostics_path string) []string
 		diagnostics_path, '--output', body_path, '--', url]
 }
 
+struct PackageDownloadResult {
+	ok    bool
+	error string
+}
+
+fn run_package_download_helper(path string, url string, output string) ! {
+	mut process := os.new_process(path)
+	process.set_args(['download-https', '--url', url, '--output', output])
+	process.set_redirect_stdio_merged()
+	process.run()
+	defer { process.close() }
+	if process.status == .aborted {
+		return error('could not start package download helper')
+	}
+	lines := process.stdout_slurp().trim_space().split_into_lines()
+	process.wait()
+	if process.code != 0 || lines.len == 0 {
+		return error('package download helper failed')
+	}
+	result := json2.decode[PackageDownloadResult](lines.last()) or {
+		return error('invalid response from package download helper')
+	}
+	if !result.ok {
+		return error(if result.error == '' { 'package download failed' } else { result.error })
+	}
+}
+
 fn (mut installer Installer) fetch_url(url string, kind string) ![]u8 {
 	validate_https_url(url, kind)!
-	if curl_path := npm_curl_path() {
+	download_tool := if installer.download_helper != '' {
+		installer.download_helper
+	} else {
+		npm_curl_path() or { '' }
+	}
+	if download_tool != '' {
 		sequence := installer.download_count
 		installer.download_count++
 		body_path := os.join_path(installer.install_root, '.vjsx-download-${sequence}.body')
@@ -802,8 +837,13 @@ fn (mut installer Installer) fetch_url(url string, kind string) ![]u8 {
 			os.rm(body_path) or {}
 			os.rm(diagnostics_path) or {}
 		}
-		run_npm_curl(curl_path, npm_curl_args(url, body_path, diagnostics_path), diagnostics_path) or {
-			return error('${kind} request failed: ${err.msg()}')
+		if installer.download_helper != '' {
+			run_package_download_helper(download_tool, url, body_path) or {
+				return error('${kind} request failed: ${err.msg()}')
+			}
+		} else {
+			run_npm_curl(download_tool, npm_curl_args(url, body_path, diagnostics_path),
+				diagnostics_path) or { return error('${kind} request failed: ${err.msg()}') }
 		}
 		return os.read_bytes(body_path)
 	}

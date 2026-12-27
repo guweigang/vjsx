@@ -276,11 +276,10 @@ fn runtime_asset_module_name_to_rel_path(module_name string) string {
 	return ''
 }
 
-@[unsafe]
-fn context_from_c_ctx(c_ctx &C.JSContext) &Context {
+fn context_from_c_ctx(c_ctx &C.JSContext) ?&Context {
 	opaque := C.JS_GetContextOpaque(c_ctx)
 	if isnil(opaque) {
-		return unsafe { nil }
+		return none
 	}
 	return unsafe { &Context(opaque) }
 }
@@ -289,27 +288,8 @@ fn vjsx_runtime_module_normalize(ctx &C.JSContext, module_base_name &char, modul
 	_ := opaque
 	base_name := if isnil(module_base_name) { '' } else { v_str(module_base_name) }
 	name := if isnil(module_name) { '' } else { v_str(module_name) }
-	normalized, normalized_ok := vjsx_normalize_try(base_name, name)
-	if !normalized_ok {
-		return unsafe { vjsx_null_char() }
-	}
+	normalized := normalize_runtime_module_specifier(base_name, name) or { return unsafe { nil } }
 	return C.vjsx_js_strdup(ctx, normalized.str)
-}
-
-// vjsx_null_char is the null &char the module loader/normalizer return on
-// failure. It must sit behind @[unsafe]: current V rejects returning a
-// null &T from ordinary functions, and `C.NULL` outside an unsafe block.
-@[unsafe]
-fn vjsx_null_char() &char {
-	return unsafe { nil }
-}
-
-// vjsx_normalize_try wraps the Result-returning normalizer for callers that
-// need an early return: an unsafe block nested in an or-block does not
-// parse reliably, so the failure path goes through vjsx_null_char instead.
-fn vjsx_normalize_try(base_name string, module_name string) (string, bool) {
-	v := normalize_runtime_module_specifier(base_name, module_name) or { return '', false }
-	return v, true
 }
 
 struct RuntimeModuleSource {
@@ -339,50 +319,46 @@ fn (ctx &Context) runtime_module_source(rel_path string) !RuntimeModuleSource {
 	}
 }
 
-@[unsafe]
 fn vjsx_runtime_module_loader(ctx &C.JSContext, module_name &char, opaque voidptr) &C.JSModuleDef {
 	name := v_str(module_name)
-	owner_ctx := context_from_c_ctx(ctx)
-	if !isnil(owner_ctx) {
-		if bytecode := owner_ctx.bundle_module_bytecode(name) {
-			mut ref := C.JSValue{}
-			C.vjsx_js_read_bytecode_out(ctx, &bytecode[0], uint(bytecode.len), &ref)
-			if C.JS_IsException(ref) == 1 {
-				return unsafe { nil }
-			}
-			if C.vjsx_js_value_is_module(ref) == 0 {
-				C.JS_FreeValue(ctx, ref)
-				C.vjsx_js_throw_bundle_module_not_found(ctx, module_name)
-				return unsafe { nil }
-			}
-			C.js_module_set_import_meta(ctx, ref, false, false)
-			return C.vjsx_js_value_to_module_def(ref)
+	owner_ctx := context_from_c_ctx(ctx) or {
+		return C.vjsx_js_module_loader(ctx, module_name, opaque)
+	}
+	if bytecode := owner_ctx.bundle_module_bytecode(name) {
+		mut ref := C.JSValue{}
+		C.vjsx_js_read_bytecode_out(ctx, &bytecode[0], uint(bytecode.len), &ref)
+		if C.JS_IsException(ref) == 1 {
+			return unsafe { nil }
 		}
-		if source := owner_ctx.bundle_compile_source(name) {
-			return owner_ctx.compile_bundle_loader_module(ctx, name, source) or {
-				return unsafe { nil }
-			}
-		}
-		if is_bundle_module_name(name) {
+		if C.vjsx_js_value_is_module(ref) == 0 {
+			C.JS_FreeValue(ctx, ref)
 			C.vjsx_js_throw_bundle_module_not_found(ctx, module_name)
 			return unsafe { nil }
 		}
-		if source := owner_ctx.take_dynamic_import_source(name) {
-			mut ref := C.JSValue{}
-			C.vjsx_js_eval_out(ctx, source.str, uint(source.len), name.str,
-				type_module | type_compile_only, &ref)
-			if C.JS_IsException(ref) == 1 {
-				return unsafe { nil }
-			}
-			C.js_module_set_import_meta(ctx, ref, true, true)
-			return C.vjsx_js_value_to_module_def(ref)
+		C.js_module_set_import_meta(ctx, ref, false, false)
+		return C.vjsx_js_value_to_module_def(ref)
+	}
+	if source := owner_ctx.bundle_compile_source(name) {
+		return owner_ctx.compile_bundle_loader_module(ctx, name, source) or {
+			return unsafe { nil }
 		}
+	}
+	if is_bundle_module_name(name) {
+		C.vjsx_js_throw_bundle_module_not_found(ctx, module_name)
+		return unsafe { nil }
+	}
+	if source := owner_ctx.take_dynamic_import_source(name) {
+		mut ref := C.JSValue{}
+		C.vjsx_js_eval_out(ctx, source.str, uint(source.len), name.str,
+			type_module | type_compile_only, &ref)
+		if C.JS_IsException(ref) == 1 {
+			return unsafe { nil }
+		}
+		C.js_module_set_import_meta(ctx, ref, true, true)
+		return C.vjsx_js_value_to_module_def(ref)
 	}
 	rel_path := runtime_asset_module_name_to_rel_path(name)
 	if rel_path == '' {
-		return C.vjsx_js_module_loader(ctx, module_name, opaque)
-	}
-	if isnil(owner_ctx) {
 		return C.vjsx_js_module_loader(ctx, module_name, opaque)
 	}
 	module_source := owner_ctx.runtime_module_source(rel_path) or { return unsafe { nil } }
