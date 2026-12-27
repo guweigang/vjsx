@@ -15,6 +15,7 @@ struct CliOptions {
 	runtime_profile  string
 	install_specs    []string
 	install_registry string
+	download_helper  string
 	install_dev      bool
 	list_depth       int = -1
 	list_omit        []string
@@ -67,8 +68,8 @@ Usage:
   vjsx build [--runtime|-r <node|script|browser>] <entry.js> -o <app>
   vjsx check-runtime [--runtime|-r <node|script|browser>]
   vjsx capabilities [--runtime|-r <node|script|browser>]
-  vjsx install [--registry <url>] [--dev] [package[@version]...]
-  vjsx repair [--registry <url>] [package...]
+  vjsx install [--registry <url>] [--download-helper <path>] [--dev] [package[@version]...]
+  vjsx repair [--registry <url>] [--download-helper <path>] [package...]
   vjsx ls [--json] [--depth <n>] [--omit=<dev|optional|peer>] [package...]
   vjsx list [--json] [--depth <n>] [--omit=<dev|optional|peer>] [package...]
   vjsx remove <package...>
@@ -343,6 +344,7 @@ fn parse_args(args []string) CliOptions {
 		|| command == 'ls' || command == 'list' {
 		mut specs := []string{}
 		mut registry := os.getenv_opt('VJSX_NPM_REGISTRY') or { 'https://registry.npmjs.org' }
+		mut download_helper := ''
 		mut install_dev := false
 		mut list_depth := -1
 		mut list_omit := []string{}
@@ -373,6 +375,16 @@ fn parse_args(args []string) CliOptions {
 						fail('missing registry URL after ${arg}')
 					}
 					registry = rest[i + 1]
+					i++
+				}
+				'--download-helper' {
+					if command != 'install' && command != 'repair' {
+						fail('${arg} is only valid for install or repair')
+					}
+					if i + 1 >= rest.len || !os.is_abs_path(rest[i + 1]) {
+						fail('download helper must be an absolute executable path')
+					}
+					download_helper = rest[i + 1]
 					i++
 				}
 				'--dev' {
@@ -439,6 +451,7 @@ fn parse_args(args []string) CliOptions {
 			command:          command
 			install_specs:    specs
 			install_registry: registry
+			download_helper:  download_helper
 			install_dev:      install_dev
 			list_depth:       list_depth
 			list_omit:        list_omit
