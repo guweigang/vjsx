@@ -19,6 +19,7 @@ function makeIterator(items) {
 
 export class Headers {
   #map = {};
+  #cookies = [];
   constructor(headers) {
     if (headers != null) {
       if (headers instanceof Headers) {
@@ -44,11 +45,14 @@ export class Headers {
   }
   append(key, val) {
     key = toKey(key);
+    if (key === "set-cookie") this.#cookies.push(String(val));
     const oldValue = this.#map[key];
     this.#map[key] = oldValue ? oldValue + ", " + val : val;
   }
   delete(key) {
-    delete this.#map[toKey(key)];
+    key = toKey(key);
+    if (key === "set-cookie") this.#cookies = [];
+    delete this.#map[key];
   }
   get(key) {
     key = toKey(key);
@@ -58,12 +62,18 @@ export class Headers {
     return hasOwn(this.#map, toKey(key));
   }
   set(key, val) {
-    this.#map[toKey(key)] = val;
+    key = toKey(key);
+    if (key === "set-cookie") this.#cookies = [String(val)];
+    this.#map[key] = val;
   }
   forEach(cb, thisArg) {
     for (const key in this.#map) {
       if (hasOwn(this.#map, key)) {
-        cb.call(thisArg, this.#map[key], key, this);
+        if (key === "set-cookie") {
+          for (const cookie of this.#cookies) cb.call(thisArg, cookie, key, this);
+        } else {
+          cb.call(thisArg, this.#map[key], key, this);
+        }
       }
     }
   }
@@ -89,7 +99,7 @@ export class Headers {
     return makeIterator(items);
   }
   getSetCookie() {
-    return this.get("Set-Cookie").split(";") ?? [];
+    return this.#cookies.slice();
   }
   toJSON() {
     return this.#map;
