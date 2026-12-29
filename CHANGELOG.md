@@ -2,6 +2,46 @@
 
 All notable user-visible changes are recorded here.
 
+## 1.1.0 - 2026-12-29
+
+### Added
+
+- Supply per-runtime wall clock, monotonic clock and time zone callbacks with
+  `RuntimeClock`, `new_runtime_with_clock()` and `new_runtime_session_with_clock()`.
+  Session timers and host operation timeouts use the supplied wall clock by
+  default. Execution deadlines still use real time.
+- Select a proxy per Fetch request with `FetchGlobalsConfig.proxy_selector`.
+  An empty selection uses the configured fallback. Setting a selector disables
+  automatic redirects.
+- Pass `--download-helper` to `vjsx install` or `vjsx repair` to use a trusted
+  external executable for package downloads.
+- Inspect native Promises with `Value.is_promise()` without looking up the
+  global Promise constructor.
+
+### Changed
+
+- Upgrade quickjs-ng from 0.18.0 to 0.19.0. JavaScript errors can now include
+  callers suspended at `await` in both `JSError.stack` and session diagnostics.
+- Reduce allocations for common JavaScript calls and preserve embedded null
+  bytes when converting JavaScript strings to V.
+
+### Fixed
+
+- Preserve rejected Promises when scripts replace the global Promise constructor.
+- Keep timers responsive while child processes produce no output.
+- Preserve individual cookies in `Headers.getSetCookie()` and decode
+  URL-encoded bodies in `formData()`, including repeated field names.
+- Preserve call arguments across the QuickJS boundary and reject filesystem
+  paths containing null bytes.
+- Handle missing module loader contexts and compile with newer V versions
+  that enforce stricter checks on null pointer returns.
+
+### Upgrading
+
+Recompile 0.18.0 bytecode and bundles before loading them in v1.1.0.
+Rebuild standalone apps to include the new runtime. See the
+[upgrade guide](docs/UPGRADING.md#upgrading-from-100-to-110).
+
 ## 1.0.0 - 2026-11-26
 
 - Expose Web Crypto in the Node profile and align ECDSA key import, export,

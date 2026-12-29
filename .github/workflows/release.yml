@@ -181,7 +181,7 @@ jobs:
         if: matrix.shell == 'powershell'
         shell: powershell
         run: |
-          .\scripts\build-vjsx.ps1 -Out "$PWD\dist\${{ matrix.binary }}" -VFlags "-new-compiler"
+          .\scripts\build-vjsx.ps1 -Out "$PWD\dist\${{ matrix.binary }}"
 
       - name: Stage Windows runtime DLLs
         if: matrix.shell == 'powershell'
