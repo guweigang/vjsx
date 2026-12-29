@@ -13,6 +13,7 @@ struct C.VJSXInterruptState {}
 pub struct Runtime {
 	ref             &C.JSRuntime
 	interrupt_state &C.VJSXInterruptState
+	clock           &RuntimeClock = unsafe { nil }
 }
 
 pub const default_runtime_max_stack_size = u32(16 * 1024 * 1024)
@@ -89,15 +90,22 @@ fn C.vjsx_interrupt_reason(&C.VJSXInterruptState, &C.JSContext) int
 // }
 // ```
 pub fn new_runtime() Runtime {
-	ref := C.JS_NewRuntime()
+	return init_runtime(C.JS_NewRuntime(), unsafe { nil }) or { panic(err) }
+}
+
+fn init_runtime(ref &C.JSRuntime, clock &RuntimeClock) !Runtime {
+	if isnil(ref) {
+		return error('failed to create QuickJS runtime')
+	}
 	interrupt_state := C.vjsx_interrupt_state_new(ref)
 	if isnil(interrupt_state) {
 		C.JS_FreeRuntime(ref)
-		panic('failed to allocate QuickJS interrupt state')
+		return error('failed to allocate QuickJS interrupt state')
 	}
 	rt := Runtime{
-		ref:             ref
+		ref:             unsafe { ref }
 		interrupt_state: interrupt_state
+		clock:           clock
 	}
 	C.JS_SetCanBlock(rt.ref, 1)
 	return rt

@@ -14,6 +14,22 @@
 
 #include "quickjs.h"
 
+static inline JSRuntime *vjsx_new_runtime_with_clock(
+    void *opaque, int64_t (*realtime)(void *), int64_t (*monotonic)(void *),
+    int (*timezone_offset)(void *, int64_t)) {
+#ifdef JS_RUNTIME_OPTIONS_VERSION
+    JSRuntimeOptions options = {0};
+    options.version = JS_RUNTIME_OPTIONS_VERSION;
+    options.realtime_clock = realtime;
+    options.monotonic_clock = monotonic;
+    options.timezone_offset = timezone_offset;
+    options.clock_opaque = opaque;
+    return JS_NewRuntime3(&options);
+#else
+    return NULL;
+#endif
+}
+
 typedef struct VJSXInterruptState {
 #if defined(_WIN32)
     volatile LONG64 deadline_ms;

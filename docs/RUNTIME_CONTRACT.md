@@ -80,7 +80,9 @@ unsupported platform boundary.
 `RuntimeSession.configure_event_loop(...)` defines the host/runtime boundary:
 
 - `session_id` identifies the runtime to the host.
-- `now_fn` provides the time source.
+- `now_fn` provides Unix milliseconds for scheduling, host operation timeouts
+  and diagnostics. It defaults to the session's wall clock. An explicit
+  override affects the event loop only and leaves JavaScript clocks unchanged.
 - `wake_fn` asks the host to schedule a future wakeup.
 - `cancel_wake_fn` cancels a pending host wakeup.
 - `async_ready_fn` tells the host that a worker completion is queued and the

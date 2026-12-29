@@ -552,6 +552,50 @@ Set `runtime_owned_timers: true` when the host can deliver scheduled wakeups to
 the lane. Existing embedders may leave it false and retain the QuickJS timer
 path unchanged.
 
+## Runtime clocks and asynchronous errors
+
+QuickJS-NG 0.19.0 lets the host supply clocks when creating the runtime.
+The existing constructors keep their system defaults. For example, this
+session freezes JavaScript time at midnight UTC on January 1, 2024.
+
+```v
+import vjsx
+
+fn main() {
+    mut session := vjsx.new_runtime_session_with_clock(vjsx.RuntimeClock{
+        realtime_ms:     fn () i64 { return 1704067200000 }
+        monotonic_ns:    fn () i64 { return 0 }
+        timezone_offset: fn (_ i64) int { return 0 }
+    })!
+    defer { session.close() }
+    session.configure_event_loop(runtime_owned_timers: true)
+    session.context().install_timer_globals()
+    assert session.now_ms() == 1704067200000
+}
+```
+
+For manual ownership use `new_runtime_with_clock(clock)!` before creating
+contexts. Each omitted callback uses the system default. Callbacks run on the
+owner thread and must avoid re-entering JavaScript.
+
+- `realtime_ms` supplies Unix milliseconds for `Date`, the initial
+  `performance.timeOrigin` and the session event loop. Values must fit in
+  signed 64-bit nanoseconds after conversion.
+- `monotonic_ns` supplies nondecreasing nanoseconds. Each context measures
+  `performance.now()` in milliseconds from its own origin.
+- `timezone_offset` receives Unix milliseconds and returns minutes west of
+  UTC, matching `Date.getTimezoneOffset()` (UTC+2 returns -120).
+
+For deterministic tests, advance both clocks in host state, then call
+`session.deliver_wakeup(generation)!` to run due session timers and drain
+Promise jobs. An explicit `now_fn` overrides session time only. The default
+`qjs:os` timers and execution deadlines continue to use real time.
+
+For a rejected Promise, `session.resolve_value(...)` and the resolved call
+helpers preserve QuickJS's available async frames in `JSError.stack` and
+the session diagnostic message. JavaScript's `Error.stackTraceLimit` applies.
+Host worker frames are outside the JavaScript call chain.
+
 ## Practical Guidance
 
 Prefer:
