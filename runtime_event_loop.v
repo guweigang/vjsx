@@ -145,7 +145,7 @@ pub fn (mut session RuntimeSession) configure_event_loop(config RuntimeSessionEv
 		}
 		state.owned_timers = map[u64]RuntimeOwnedTimer{}
 	}
-	state.config = config
+	state.config = session.runtime.with_default_clock(config)
 	session.configure_host_async_ready(config.session_id, config.async_ready_fn)
 	session.install_timer_wakeup_bridge()
 }

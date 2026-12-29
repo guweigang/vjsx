@@ -60,14 +60,19 @@ fn runtime_session_is_module_path(path string) bool {
 // ctx := session.context()
 // ```
 pub fn new_runtime_session(config ContextConfig) RuntimeSession {
-	runtime := new_runtime()
+	return init_runtime_session(new_runtime(), config)
+}
+
+fn init_runtime_session(runtime Runtime, config ContextConfig) RuntimeSession {
 	context := runtime.new_context(config)
-	return RuntimeSession{
+	mut session := RuntimeSession{
 		runtime:          runtime
 		context:          context
 		host_async_state: context.host_cleanup_state.host_async
 		bridge:           RuntimeSessionBridge{}
 	}
+	session.event_loop_state.config = runtime.with_default_clock(session.event_loop_state.config)
+	return session
 }
 
 // Create a managed lightweight script runtime profile.
