@@ -3,7 +3,7 @@ module vjsx
 // Resolve a JS value into its settled result when it is a Promise.
 // Non-Promise values are duplicated so callers always own the returned value.
 pub fn (ctx &Context) resolve_value(val Value) !Value {
-	if val.instanceof('Promise') {
+	if val.is_promise() {
 		return ctx.js_await(val)
 	}
 	return val.dup_value()
