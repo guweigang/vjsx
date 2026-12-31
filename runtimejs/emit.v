@@ -1,5 +1,6 @@
 module runtimejs
 
+import crypto.sha256
 import encoding.base64
 import json2
 import os
@@ -181,25 +182,26 @@ fn emit_resolved_module_graph(ctx &vjsx.Context, graph ModuleGraph, root string,
 			mirrored_runtime_path_from(root, source_path, mirror_base)
 		}
 		os.mkdir_all(os.dir(target_path))!
+		raw := verified_module_source(node)!
 		if node.kind == 'json' {
-			json_text := os.read_file(source_path)!
+			json_text := raw
 			os.write_file(target_path, prepend_dom_runtime_import('export default ${json_text};', target_path, root))!
 			continue
 		}
 		rewrites := graph_node_rewrites(node, root, mirror_base)
 		if vjsx.is_typescript_file(source_path) {
-			source := strip_shebang(os.read_file(source_path)!)
-			if typescript_needs_emit(ctx, source_path)! {
-				transpiled := strip_shebang(transpile_typescript(ctx, source_path, true, config_json)!)
+			source := strip_shebang(raw)
+			if typescript_needs_emit_source(ctx, source_path, raw)! {
+				transpiled := strip_shebang(transpile_typescript_source(ctx, source_path, true, config_json, raw)!)
 				os.write_file(target_path, prepend_dom_runtime_import(rewrite_module_specifiers(transpiled, rewrites), target_path, root))!
 			} else {
 				os.write_file(target_path, prepend_dom_runtime_import(rewrite_module_specifiers(source, rewrites), target_path, root))!
 			}
 		} else {
-			source := strip_shebang(os.read_file(source_path)!)
+			source := strip_shebang(raw)
 			if node.kind == 'commonjs' {
-				export_names := list_commonjs_exports(ctx, source_path) or { []string{} }
-				reexport_targets := list_commonjs_reexports(ctx, source_path) or { []string{} }
+				export_names := list_commonjs_exports(ctx, raw) or { []string{} }
+				reexport_targets := list_commonjs_reexports(ctx, raw) or { []string{} }
 				os.write_file(target_path, prepend_dom_runtime_import(render_commonjs_module(source, rewrites, export_names, reexport_targets, source_path), target_path, root))!
 			} else {
 				os.write_file(target_path, prepend_dom_runtime_import(rewrite_module_specifiers(source, rewrites), target_path, root))!
@@ -256,6 +258,51 @@ fn run_resolved_runtime_module(ctx &vjsx.Context, script_path string, flag int, 
 	return ctx.run_file(emitted_entry, flag) or {
 		return error(remap_module_error(err.msg(), root, graph, ''))
 	}
+}
+
+fn verified_module_source(node ModuleGraphNode) !string {
+	source_path := node.path
+	if os.real_path(source_path) != source_path {
+		return error('module path changed after resolution')
+	}
+	raw := os.read_file(source_path)!
+	if sha256.hexhash(raw) != node.source_hash {
+		return error('module source changed after resolution')
+	}
+	return raw
+}
+
+fn verified_module_config(ctx &vjsx.Context, graph ModuleGraph) !string {
+	if find_tsconfig_path(os.dir(graph.entry)) != graph.tsconfig_path {
+		return error('module configuration path changed after resolution')
+	}
+	config := load_typescript_config(ctx, graph.entry)!
+	if module_graph_key(graph, config) != graph.cache_key {
+		return error('module graph or configuration changed after resolution')
+	}
+	return config
+}
+
+// Recheck the snapshot before using a caller-owned in-memory emission.
+// This does not resolve imports or authorize the graph.
+pub fn verify_runtime_module_graph(ctx &vjsx.Context, graph ModuleGraph) ! {
+	verified_module_config(ctx, graph)!
+	for node in graph.nodes {
+		verified_module_source(node)!
+	}
+}
+
+// Emit into a new private directory. Never consult the shared disk cache.
+// Callers validate the resolved graph before handing it to this boundary.
+pub fn emit_runtime_module_graph(ctx &vjsx.Context, graph ModuleGraph, root string) !string {
+	if root == '' || os.exists(root) || graph.entry == '' || graph.nodes.len == 0 {
+		return error('resolved module emission requires a graph and a fresh output directory')
+	}
+	config := verified_module_config(ctx, graph)!
+	os.mkdir(root, mode: 0o700)!
+	ensure_runtime_support_files(root)!
+	emit_resolved_module_graph(ctx, graph, root, '', config)!
+	return mirrored_runtime_path(root, graph.entry)
 }
 
 pub fn build_runtime_module_entry(ctx &vjsx.Context, script_path string, as_module bool, temp_root string) !string {

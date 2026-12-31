@@ -109,7 +109,7 @@ fn collect_module_graph(ctx &vjsx.Context, source_path string, config_json strin
 		line_count:  source.count('\n') + 1
 	}
 	mut edges := []ModuleResolution{}
-	for specifier in list_module_imports(ctx, canonical)! {
+	for specifier in list_module_imports(ctx, canonical, source)! {
 		if is_node_builtin_module_specifier(specifier) {
 			edges << ModuleResolution{
 				importer:  canonical
@@ -153,7 +153,7 @@ fn collect_module_graph(ctx &vjsx.Context, source_path string, config_json strin
 	})
 	nodes[canonical] = ModuleGraphNode{
 		path:        canonical
-		kind:        if is_commonjs_module(ctx, canonical) or { false } {
+		kind:        if is_commonjs_module_source(ctx, source) or { false } {
 			'commonjs'
 		} else {
 			module_source_kind(canonical)

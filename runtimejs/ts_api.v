@@ -19,7 +19,10 @@ fn normalize_tsconfig(ctx &vjsx.Context, config_path string, config_text string)
 }
 
 fn transpile_typescript(ctx &vjsx.Context, script_path string, as_module bool, config_json string) !string {
-	source := os.read_file(script_path)!
+	return transpile_typescript_source(ctx, script_path, as_module, config_json, os.read_file(script_path)!)
+}
+
+fn transpile_typescript_source(ctx &vjsx.Context, script_path string, as_module bool, config_json string, source string) !string {
 	transpile_fn := ctx.js_global('__vjs_transpile_typescript')
 	defer {
 		transpile_fn.free()
@@ -34,8 +37,7 @@ fn transpile_typescript(ctx &vjsx.Context, script_path string, as_module bool, c
 	return output.to_string()
 }
 
-fn list_module_imports(ctx &vjsx.Context, script_path string) ![]string {
-	source := os.read_file(script_path)!
+fn list_module_imports(ctx &vjsx.Context, script_path string, source string) ![]string {
 	list_fn := ctx.js_global('__vjs_list_module_imports')
 	defer {
 		list_fn.free()
@@ -51,7 +53,10 @@ fn list_module_imports(ctx &vjsx.Context, script_path string) ![]string {
 }
 
 fn typescript_needs_emit(ctx &vjsx.Context, script_path string) !bool {
-	source := os.read_file(script_path)!
+	return typescript_needs_emit_source(ctx, script_path, os.read_file(script_path)!)
+}
+
+fn typescript_needs_emit_source(ctx &vjsx.Context, script_path string, source string) !bool {
 	check_fn := ctx.js_global('__vjs_typescript_needs_emit')
 	defer {
 		check_fn.free()
@@ -84,7 +89,10 @@ pub fn normalize_interactive_javascript(ctx &vjsx.Context, source string, script
 // Detect CommonJS without loading the TypeScript compiler or executing source.
 // Only graph scanning and transpilation need the full compiler runtime.
 pub fn is_commonjs_module(ctx &vjsx.Context, script_path string) !bool {
-	source := os.read_file(script_path)!
+	return is_commonjs_module_source(ctx, os.read_file(script_path)!)
+}
+
+fn is_commonjs_module_source(ctx &vjsx.Context, source string) !bool {
 	mut check_fn := ctx.js_global('__vjs_is_commonjs')
 	if check_fn.is_undefined() {
 		check_fn.free()
@@ -104,8 +112,7 @@ pub fn is_commonjs_module(ctx &vjsx.Context, script_path string) !bool {
 	return output.to_bool()
 }
 
-fn list_commonjs_exports(ctx &vjsx.Context, script_path string) ![]string {
-	source := os.read_file(script_path)!
+fn list_commonjs_exports(ctx &vjsx.Context, source string) ![]string {
 	list_fn := ctx.js_global('__vjs_list_commonjs_exports')
 	defer {
 		list_fn.free()
@@ -120,8 +127,7 @@ fn list_commonjs_exports(ctx &vjsx.Context, script_path string) ![]string {
 	return output.to_string().split('\n').filter(it.len > 0)
 }
 
-fn list_commonjs_reexports(ctx &vjsx.Context, script_path string) ![]string {
-	source := os.read_file(script_path)!
+fn list_commonjs_reexports(ctx &vjsx.Context, source string) ![]string {
 	list_fn := ctx.js_global('__vjs_list_commonjs_reexports')
 	defer {
 		list_fn.free()
