@@ -1,6 +1,7 @@
 module vjsx
 
 import compress.gzip
+import os
 
 fn embedded_gzip_expect_error(data []u8) {
 	if _ := decode_embedded_gzip_asset(data) {
@@ -70,4 +71,34 @@ fn test_embedded_gzip_native_results_are_owned_and_concurrent() {
 	first := decode_embedded_gzip_asset(bytes) or { panic(err) }
 	_ := decode_embedded_gzip_asset(bytes) or { panic(err) }
 	assert first == plain
+}
+
+fn test_embedded_compiler_shared_only_after_override_lookup() {
+	rel := 'thirdparty/typescript/lib/typescript.js'
+	root := os.join_path(os.temp_dir(), 'vjsx-compiler-${os.getpid()}')
+	os.mkdir_all(os.join_path(root, os.dir(rel)))!
+	defer { os.rmdir_all(root) or {} }
+	rt := new_runtime()
+	ctx := rt.new_context(asset_root: root)
+	defer {
+		ctx.free()
+		rt.free()
+	}
+	mut jobs := []thread string{}
+	for _ in 0 .. 4 {
+		jobs << spawn compiler_source()
+	}
+	sources := jobs.wait()
+	expected := embedded_runtime_asset_source(rel)!
+	first := ctx.runtime_module_source(rel)!
+	assert first.source == expected
+	for source in sources {
+		assert source.str == first.source.str
+	}
+	for revision in ['one', 'two'] {
+		os.write_file(os.join_path(root, rel), revision)!
+		assert ctx.runtime_module_source(rel)!.source == revision
+	}
+	os.rm(os.join_path(root, rel))!
+	assert ctx.runtime_module_source(rel)!.source.str == first.source.str
 }

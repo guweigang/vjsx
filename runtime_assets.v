@@ -1,6 +1,7 @@
 module vjsx
 
 import os
+import sync
 
 const runtime_asset_env_var = 'VJSX_ASSET_ROOT'
 const runtime_asset_dev_root = @VMODROOT
@@ -297,6 +298,24 @@ struct RuntimeModuleSource {
 	name   string
 }
 
+// This source is embedded in the executable. Never cache filesystem overrides,
+// JS values or a context. Keep the public asset reader independently owned.
+struct EmbeddedCompiler {
+	source string
+}
+
+const embedded_compiler = sync.new_lazy_lock(fn () &EmbeddedCompiler {
+	source := runtime_embedded_gzip_asset_source(runtime_asset_typescript_js_gz) or {
+		return &EmbeddedCompiler{}
+	}
+	return &EmbeddedCompiler{source: source}
+})
+
+fn compiler_source() string {
+	mut compiler := embedded_compiler
+	return compiler.get().source
+}
+
 fn (ctx &Context) runtime_module_source(rel_path string) !RuntimeModuleSource {
 	virtual_name := runtime_asset_module_name(rel_path)!
 	override_path := ctx.resolve_runtime_asset_override_path(rel_path)
@@ -304,6 +323,16 @@ fn (ctx &Context) runtime_module_source(rel_path string) !RuntimeModuleSource {
 		return RuntimeModuleSource{
 			source: os.read_file(override_path)!
 			name:   virtual_name
+		}
+	}
+	if rel_path == 'thirdparty/typescript/lib/typescript.js' {
+		source := compiler_source()
+		// On initialization failure use the regular decode/error fallback below.
+		if source.len > 0 {
+			return RuntimeModuleSource{
+				source: source
+				name:   virtual_name
+			}
 		}
 	}
 	source := runtime_embedded_asset_source(rel_path) or {
